@@ -52,9 +52,10 @@ window.C_INSPECTION = (function () {
   const SHEET_ID = '1PMGwahs2541WqFGqaLMBezJxOX7oA1NW_RFvGyCkwBo';
   // 與射出日報共用的 Sheets API Key（唯讀）
   const API_KEY = 'AIzaSyBMgXHsua64mciOFJwqH4NreGI11gMXR-s';
-  // 補漆房共用 Sheet（讀員工名單用）：員工表 A 工號 / B 姓名 / C 崗位 / D 狀態
-  const WORKER_SHEET_ID = '1xQoIxoLlM4LkKjDrYZ_87uIahtebPgPcG6Hitck1T5c';
-  const WORKER_RANGE = '員工表!A2:D1000';
+  // 「補漆房點數統計」的員工表（工號查姓名用）
+  // 欄位：A 工號 / B 姓名 / C 崗位 / D 狀態（在職、離職），第 1 列是表頭
+  const EMPLOYEE_SHEET_ID = '1xQoIxoLlM4LkKjDrYZ_87uIahtebPgPcG6Hitck1T5c';
+  const EMPLOYEE_TAB = '員工表';
 
   const DEFAULTS = {
     primer_ohm_min: 3,
@@ -130,17 +131,6 @@ window.C_INSPECTION = (function () {
   }
   function isMissingTab(e) {
     return e && e.status === 400 && /Unable to parse range|not found/i.test(e.message);
-  }
-
-  async function loadWorkers() {
-    const rows = await readRange(WORKER_RANGE, WORKER_SHEET_ID);
-    const map = {};
-    rows.forEach(r => {
-      const [id, name, role, status] = r;
-      if (!id || !String(id).trim()) return;
-      map[String(id).trim()] = { name: (name || '').trim(), role: (role || '').trim(), active: (status || '').trim() !== '離職' };
-    });
-    return map;
   }
 
   // ── 值的容錯解析 ──
@@ -245,12 +235,12 @@ window.C_INSPECTION = (function () {
     ADMIN_TAB: '管理員設定',
     SETTINGS_TAB: '系統設定',
     API_KEY,
-    WORKER_SHEET_ID,
+    EMPLOYEE_SHEET_ID,
+    EMPLOYEE_TAB,
     DEFAULTS,
     ITEMS,
     settings: null,
     loadSettings,
-    loadWorkers,
     readRange,
     readTab,
     isMissingTab,

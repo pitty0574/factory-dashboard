@@ -844,6 +844,7 @@ td.ng { color: var(--crit); font-weight: 800; }
   // ── 狀態 ──
   let settings = Object.assign({}, C.DEFAULTS);
   let workers = {};
+  let workersState = 'loading';  // 'loading' | 'ok' | 'error'
   let current = null;          // 目前項目
   let recentSeq = 0;           // 切換項目時丟棄舊請求的結果
   let sending = false;
@@ -853,14 +854,40 @@ td.ng { color: var(--crit); font-weight: 800; }
     $('err-banner').style.display = ok ? 'none' : 'block';
   }
 
-  // ── 員工表 ──
+  // ── 員工表（補漆房點數統計：A 工號 / B 姓名 / C 崗位 / D 狀態）──
+  // 頁面載入時讀一次快取在記憶體，輸入工號時只比對快取
+  // Sheet 可能把 0816 存成 816，兩邊都 trim 後補零到 4 碼再比對
+  function normPid(x) { return String(x == null ? '' : x).trim().padStart(4, '0'); }
   async function loadWorkers() {
-    try { workers = await C.loadWorkers(); }
-    catch(e) { console.warn('員工表讀取失敗，使用純工號顯示', e); }
+    try {
+      const range = `'${String(C.EMPLOYEE_TAB).replace(/'/g, "''")}'!A2:D`;
+      const url = `https://sheets.googleapis.com/v4/spreadsheets/${C.EMPLOYEE_SHEET_ID}/values/${encodeURIComponent(range)}`
+        + `?valueRenderOption=FORMATTED_VALUE&key=${C.API_KEY}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const map = {};
+      ((await res.json()).values || []).forEach(r => {
+        const id = String(r[0] == null ? '' : r[0]).trim();
+        if (!id) return;
+        map[normPid(id)] = {
+          name: String(r[1] == null ? '' : r[1]).trim(),
+          active: String(r[3] == null ? '' : r[3]).trim() === '在職'
+        };
+      });
+      workers = map;
+      workersState = 'ok';
+    } catch(e) {
+      console.warn('[c-inspection] 員工表讀取失敗', e);
+      workersState = 'error';
+    }
     if (current) update();
   }
+  function workerInfo(id) {
+    const s = String(id == null ? '' : id).trim();
+    return s.length >= 4 ? workers[normPid(s)] || null : null;
+  }
   function workerName(id) {
-    const info = workers[String(id == null ? '' : id).trim()];
+    const info = workerInfo(id);
     return info && info.name ? info.name : '';
   }
 
@@ -1011,7 +1038,13 @@ td.ng { color: var(--crit); font-weight: 800; }
       if (f.type === 'employeeName') {
         const pid = v[f.from] || '';
         const name = v[f.key];
-        if (name) { el.textContent = name; el.className = 'readout named'; }
+        const info = workerInfo(pid);
+        if (name) {
+          el.innerHTML = esc(name) + (info && !info.active ? '<span class="sub">(離職)</span>' : '');
+          el.className = 'readout named';
+        }
+        else if (workersState === 'error') { el.textContent = '(員工表讀取失敗)'; el.className = 'readout unknown'; }
+        else if (pid.length >= 4 && workersState === 'loading') { el.textContent = '(員工表讀取中…)'; el.className = 'readout unknown'; }
         else if (pid.length >= 4) { el.textContent = '(查無工號)'; el.className = 'readout unknown'; }
         else { el.textContent = '—'; el.className = 'readout empty'; }
       }
