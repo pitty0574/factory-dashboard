@@ -1058,14 +1058,106 @@
       :root { --lc-w: 284px; }
       .gauge-card { padding-left: 10px; padding-right: 10px; }
     }
+
+    /* =====================================================================
+       v4.6 手機 / 平板（≤1024px）：整頁垂直捲動；3D 改為頂部列下方的區塊，卡片排在下面
+       桌機：#stage / .tb-extra / .tb-status 為 display:contents（不產生方框），.m-only 與 ☰ 隱藏 → 版面與原本相同
+       ===================================================================== */
+    #stage, .tb-extra, .tb-status { display: contents; }
+    .m-only, .tb-menu-btn, .touch-hint { display: none; }
+
+    @media (max-width: 1024px) {
+      :root { --tb-h: 56px; --tabs-h: 48px; --m-head: calc(var(--tb-h) + var(--tabs-h)); --stage-h: 55vh; }
+      html { height: auto; overflow-x: hidden; overflow-y: auto; }
+      body { height: auto; min-height: 100%; overflow: visible; overflow-x: clip; display: flex; flex-direction: column; }
+      .d-only, #lead-svg { display: none; }
+      .m-only { display: inline; }
+
+      /* 頂部列：第一列 56px（logo + 標題 ｜ 🔗 + ☰），第二列視角頁籤（可左右滑動） */
+      .topbar {
+        order: 1; position: sticky; top: 0; height: auto; flex: 0 0 auto;
+        grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--tb-h) var(--tabs-h);
+        column-gap: 10px; row-gap: 0; padding: 0 12px;
+        background: rgba(5, 8, 15, 0.94);
+      }
+      [data-theme="light"] .topbar { background: rgba(255, 255, 255, 0.96); }
+      .tb-left { grid-row: 1; grid-column: 1; min-width: 0; gap: 8px; }
+      .tb-title { font-size: 17px; letter-spacing: 0.06em; }
+      .tb-right { grid-row: 1; grid-column: 2; position: relative; gap: 8px; }
+      .topbar .view-bar {
+        grid-row: 2; grid-column: 1 / -1; justify-content: flex-start; align-self: stretch; align-items: center;
+        margin: 0 -12px; padding: 0 12px; gap: 6px; overflow-x: auto; overflow-y: hidden;
+        border-top: 1px solid rgba(34, 211, 238, 0.18); -webkit-overflow-scrolling: touch;
+      }
+      .topbar .nav-pill { font-size: 15px; padding: 6px 11px; }
+      .tb-right .cam-btn.tb-btn { height: 38px; }
+      .tb-menu-btn { display: flex; width: 42px; font-size: 18px; }
+
+      /* ☰ 選單：LIVE + 時鐘在第一行，下面是畫質 / 環繞 / 標籤 / 主題 */
+      .tb-extra {
+        display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; min-width: 220px;
+        flex-direction: column; align-items: stretch; gap: 8px; padding: 12px;
+        background: rgba(10, 25, 40, 0.95); border: 1px solid rgba(34, 211, 238, 0.45);
+        backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+      }
+      [data-theme="light"] .tb-extra { background: rgba(255, 255, 255, 0.97); }
+      .tb-right.menu-open .tb-extra { display: flex; }
+      .tb-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(34, 211, 238, 0.2); }
+      .tb-extra .cam-btn.tb-btn { width: 100%; height: 42px; justify-content: flex-start; gap: 6px; padding: 0 12px; font-size: 15px; }
+      #btn-orbit .orbit-text { display: inline; }
+
+      /* 3D 區塊：頂部列下方、寬 100%、高 55vh（橫向手機 70vh） */
+      #stage { display: block; order: 2; position: relative; flex: 0 0 auto; width: 100%; height: var(--stage-h); overflow: hidden; }
+      #canvas-container, #labels-container { position: absolute; inset: 0; }
+      #canvas-container canvas { display: block; touch-action: pan-y; }
+      .touch-hint {
+        display: block; position: absolute; right: 10px; bottom: 8px; z-index: 9; pointer-events: none;
+        font-size: 14px; color: var(--fg-mute); opacity: 0.75; transition: opacity 0.4s;
+      }
+      .touch-hint.gone { opacity: 0; }
+
+      /* 主體：單欄，① 儀表 ② 終檢 + FPY 並排 ③④⑤ A / B / C 卡 */
+      .layout {
+        order: 3; position: static; display: flex; flex-direction: column; gap: 12px; padding: 12px;
+        pointer-events: auto; min-width: 0;
+      }
+      .col-left { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; justify-content: stretch; }
+      .col-left .gauge-card { grid-column: 1 / -1; }
+      .gauge-card .hc-head { flex-wrap: wrap; row-gap: 4px; } /* 390 寬放不下 18px 標題 + 「即時看板 →」→ 連結換行 */
+      .gauge { width: calc(100% - 24px); max-width: 480px; margin: 0 auto; } /* 留邊給旋轉外圈，避免被切角裁到 */
+      .col-left .kpi-card, .col-left .kpi-card.kpi-compact { padding: 14px; min-width: 0; }
+      .col-left .kpi-compact .kpi-val { font-size: 36px; }
+      .col-left .kpi-val.pending { font-size: 24px; }
+      .col-left .kpi-icon { display: none; }
+      .col-mid { display: none; }
+      .col-right { gap: 12px; }
+      .rc-card, #rc-A, #rc-B, #rc-C, .col-right.single .rc-card.expanded, .rc-card.collapsed { position: relative; flex: 0 0 auto !important; overflow: visible; pointer-events: auto; scroll-margin-top: calc(var(--m-head) + 12px); }
+      .col-right.single .rc-card.expanded { overflow-x: auto; }
+      #rc-B .hc-bars { min-height: 110px; }
+      .rc-station { overflow: visible; }
+
+      /* 浮動元素改到 3D 區塊範圍內 / 視窗固定 */
+      .showcase-toast { top: calc(var(--m-head) + 8px); max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+      .mock-badge { top: calc(var(--m-head) + 8px); right: 12px; }
+      .fps-meter { top: calc(var(--m-head) + 8px); left: 12px; bottom: auto; }
+      .imm-panel { position: fixed; top: calc(var(--m-head) + 8px); left: 12px; right: 12px; width: auto; max-height: calc(100dvh - var(--m-head) - 20px); }
+    }
+    @media (max-width: 1024px) and (orientation: landscape) and (max-height: 600px) {
+      :root { --stage-h: 70vh; }
+    }
   </style>
 </head>
 <body>
 
+  <!-- v4.6 #stage：桌機 display:contents（同原本全螢幕背景）；≤1024px 變成頂部列下方的 3D 區塊 -->
+  <div id="stage">
   <div id="canvas-container"></div>
   <div id="labels-container">
     <div class="road-badge warn road-hidden" id="badge-repaint">需補漆 —</div>
     <div class="fpy-pin" id="badge-fpy"><span class="sp-dot"></span><span class="sp-name">直行</span><span class="sp-sep"></span><span class="pin-count" id="badge-fpy-val">—</span></div>  </div>
+  <div class="touch-hint" id="touch-hint">兩指旋轉・縮放</div>
+  </div>
 
   <!-- A棟射出機狀態面板（點機台開啟） -->
   <div class="imm-panel" id="imm-panel"></div>
@@ -1091,7 +1183,7 @@
     <div class="tb-left">
       <div class="brand-cube">裕</div>
       <div class="tb-brand">
-        <div class="tb-title">全廠 3D 數位戰情室</div>
+        <div class="tb-title"><span class="d-only">全廠 </span>3D <span class="d-only">數位</span>戰情室</div>
         <div class="tb-sub">PLANT DIGITAL TWIN・LIVE</div>
       </div>
     </div>
@@ -1113,12 +1205,18 @@
           <a href="paint-stations.html#paint" target="_blank" rel="noopener">進入補漆區動態</a>
         </div>
       </div>
-      <div class="live-pill"><span class="pulse"></span>LIVE</div>
-      <span class="clock-time" id="clock">00:00:00</span>
-      <button class="cam-btn tb-btn" id="btn-quality" title="畫質：高 = 全解析度 bloom + SMAA + 粒子；低 = bloom 半解析度、關 SMAA 與粒子">畫質：高</button>
-      <button class="cam-btn tb-btn" id="btn-orbit" title="閒置 60 秒自動慢速環繞（點擊開關）">🔄 環繞</button>
-      <button class="cam-btn tb-btn" id="btn-toggle-ctx" title="顯示/隱藏周邊建築名稱">🏷️</button>
-      <button class="cam-btn tb-btn" id="theme-toggle" title="切換淺色/深色主題">🌓</button>
+      <!-- .tb-extra / .tb-status：桌機 display:contents（原樣排在頂部列）；≤1024px 收進 ☰ 選單 -->
+      <div class="tb-extra" id="tb-extra">
+        <div class="tb-status">
+          <div class="live-pill"><span class="pulse"></span>LIVE</div>
+          <span class="clock-time" id="clock">00:00:00</span>
+        </div>
+        <button class="cam-btn tb-btn" id="btn-quality" title="畫質：高 = 全解析度 bloom + SMAA + 粒子；低 = bloom 半解析度、關 SMAA 與粒子">畫質：高</button>
+        <button class="cam-btn tb-btn" id="btn-orbit" title="閒置 60 秒自動慢速環繞（點擊開關）">🔄 環繞</button>
+        <button class="cam-btn tb-btn" id="btn-toggle-ctx" title="顯示/隱藏周邊建築名稱">🏷️<span class="m-only"> 周邊標籤</span></button>
+        <button class="cam-btn tb-btn" id="theme-toggle" title="切換淺色/深色主題">🌓<span class="m-only"> 主題切換</span></button>
+      </div>
+      <button class="cam-btn tb-btn tb-menu-btn" id="btn-menu" aria-haspopup="true" aria-expanded="false" title="選單">☰</button>
     </div>
   </header>
 
@@ -1394,8 +1492,8 @@
   function immKeepOutRects() {
     if (!immBannerA) immBannerA = labelsContainer.querySelector('.bldg-banner.a-bldg');
     return [immBannerA, pinElements.a_foam].filter(el => el && el.style.display !== 'none').map(el => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, top: r.top, w: r.width, h: r.height };
+      const r = el.getBoundingClientRect(), o = labelsContainer.getBoundingClientRect(); // 換成標籤層座標（桌機 o = 0,0）
+      return { left: r.left - o.left, top: r.top - o.top, w: r.width, h: r.height };
     }).filter(r => r.w > 0);
   }
   // pts: 與 immLabelEls 同序的螢幕座標 [{ x, y, vis }]；依螢幕 x 排序逐一放置：
@@ -1513,6 +1611,9 @@
   let setBuildingHover = function() {}; // hover 右欄卡片 → 建築外框高亮（第 2 段指派）
   let onLayoutChange = function() {};   // 右欄模式 / 視窗變動 → 重算引線與鏡頭構圖（第 2 段指派）
   let setZoneAlert = function() { return false; }; // 區域警報底盤（第 2 段指派）
+  // v4.6 手機 / 平板斷點（同 CSS @media (max-width: 1024px)）：3D 改為區塊、無引線、不自動飛回、hover 不高亮
+  const MQ_MOBILE = window.matchMedia('(max-width: 1024px)');
+  const isMobile = () => MQ_MOBILE.matches;
   // v4.3：頂部 / 底部 / 右側舊面板移除後，部分元素已不存在 → 寫入前先確認
   function setTextSafe(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
 
@@ -1542,8 +1643,11 @@
     const gsap = window.gsap || null; // GSAP 沒載到 → 鏡頭直接跳位，不影響其他功能
     const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
     const isDarkNow = () => document.documentElement.getAttribute('data-theme') === 'dark';
-    const PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
-    const W = () => window.innerWidth, H = () => window.innerHeight;
+    // 手機斷點：devicePixelRatio 上限 1.25；畫布大小 = 3D 區塊（桌機 = 整個視窗）
+    const pixelRatio = () => Math.min(window.devicePixelRatio || 1, isMobile() ? 1.25 : 1.5);
+    let PIXEL_RATIO = pixelRatio();
+    const W = () => isMobile() ? (container.clientWidth || window.innerWidth) : window.innerWidth;
+    const H = () => isMobile() ? (container.clientHeight || window.innerHeight) : window.innerHeight;
 
     // ── 渲染器 ──
     const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -1689,6 +1793,14 @@
     controls.maxDistance = 320;
     controls.autoRotateSpeed = 0.35;
     controls.target.copy(SITE_CENTER);
+    // 手機斷點：一指 = 捲動頁面（canvas touch-action: pan-y）、兩指 = 旋轉 / 縮放；桌機維持 OrbitControls 預設
+    const DESKTOP_TOUCHES = { ...controls.touches };
+    function applyTouchMode() {
+      const m = isMobile();
+      controls.touches = m ? { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE } : { ...DESKTOP_TOUCHES };
+      renderer.domElement.style.touchAction = m ? 'pan-y' : 'none'; // OrbitControls 建構時寫死 none，這裡覆蓋
+    }
+    applyTouchMode();
 
     // 360° 功能展示狀態機（同 v3.4）
     let isShowcasing = false;
@@ -2537,6 +2649,11 @@
     function updateLeads(scope, elapsed) {
       const pulse = (Math.sin(elapsed * 2.4) + 1) * 0.5;
       holoRingMat.opacity = 0.55 + 0.35 * (1 - pulse);
+      if (isMobile()) { // 手機：卡片與 3D 分開，不畫引線（#lead-svg 也由 CSS 隱藏）
+        leadItems.forEach(it => { it.ring.visible = it.core.visible = !isShowcasing && (!scope || scope === it.key); });
+        leadRectsDirty = true;
+        return;
+      }
       if (leadRectsDirty || leadFrame % 30 === 0) { // 卡片位置很少變，每 30 幀或版面變動時重量
         leadItems.forEach(it => {
           it.rect = it.card ? it.card.getBoundingClientRect() : null;
@@ -2577,6 +2694,7 @@
 
     // hover 右欄卡片 → 對應建築外框高亮
     setBuildingHover = function(key) {
+      if (isMobile() && key) return; // 手機：卡片 hover 不高亮建築
       Object.entries(coreParts).forEach(([k, p]) => {
         p.edgeMat.color.setHex(0x22d3ee).multiplyScalar(k === key ? 2.6 : 1);
         p.edgeMat.opacity = k === key ? 1 : 0.25;
@@ -2585,6 +2703,7 @@
 
     // ── 鏡頭構圖：setViewOffset 讓畫面中心落在「左欄右緣 ~ 右欄左緣」中間；鳥瞰距離讓整個廠區落在中間區域內 ──
     function middleRegion() {
+      if (isMobile()) return { L: 8, R: W() - 8, T: 8, B: H() - 8 }; // 手機：整個 3D 區塊
       const l = document.querySelector('.col-left'), r = document.getElementById('col-right'), tb = document.querySelector('.topbar');
       const L = l ? l.getBoundingClientRect().right + 16 : 0;
       const R = r ? r.getBoundingClientRect().left - 16 : W();
@@ -2851,7 +2970,9 @@
     composer.addPass(new OutputPass());
 
     // ── 畫質：高 = 全解析度 bloom + SMAA + 粒子；低 = bloom 0.5 倍解析度、關 SMAA 與粒子 ──
-    let quality = lsGet('v4Quality') === 'low' ? 'low' : 'high';
+    // 手機斷點預設低畫質（使用者手動選過「高」才用高）
+    const qSaved = lsGet('v4Quality');
+    let quality = qSaved === 'low' || (isMobile() && qSaved !== 'high') ? 'low' : 'high';
     let autoQuality = quality === 'high'; // 使用者手動切換後就不再自動降級
     function applyQuality(q, auto) {
       quality = q;
@@ -2944,8 +3065,9 @@
     renderer.domElement.addEventListener('pointerup', (e) => {
       if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 6) { downXY = null; return; }
       downXY = null;
-      mouse.x = (e.clientX / W()) * 2 - 1;
-      mouse.y = -(e.clientY / H()) * 2 + 1;
+      const cr = renderer.domElement.getBoundingClientRect(); // 桌機 = (0,0,視窗大小)；手機 = 3D 區塊
+      mouse.x = ((e.clientX - cr.left) / cr.width) * 2 - 1;
+      mouse.y = -((e.clientY - cr.top) / cr.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
       for (const hit of raycaster.intersectObjects(pickTargets(), true)) {
         if (!hit.object.visible) continue;
@@ -2956,7 +3078,15 @@
         if (own.station) { selectStation(own.station); return; }
         if (own.bldg) {
           if (own.bldg === openedKey) return; // 點到已剖開那棟的地坪：不動
-          flyToPreset(own.bldg.toLowerCase()); renderBuildingDetail(own.bldg); return;
+          flyToPreset(own.bldg.toLowerCase()); renderBuildingDetail(own.bldg);
+          if (isMobile()) { // 手機：飛進後頁面捲到對應卡片
+            const card = document.getElementById('rc-' + own.bldg);
+            if (card) { // 卡片展開 / 收合會讓版面在捲動途中變動 → 捲完再校正一次
+              setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+              setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }), 1100);
+            }
+          }
+          return;
         }
         if (own.ctx) {
           const item = ctxEls.find(c => c.id === own.ctx);
@@ -3058,8 +3188,10 @@
 
     const clock3D = new THREE.Clock();
     let showcaseJustEnded = false;
+    let rafId = 0, stageVisible = true;
     function animate3D() {
-      requestAnimationFrame(animate3D);
+      if (!stageVisible) { rafId = 0; return; } // 手機：3D 區塊捲出畫面 → 暫停（IntersectionObserver 恢復）
+      rafId = requestAnimationFrame(animate3D);
       const dt = Math.min(clock3D.getDelta(), 0.1);
       const elapsed = clock3D.getElapsedTime();
       const now = performance.now();
@@ -3169,7 +3301,8 @@
 
       // 5. 鏡頭：閒置自動環繞
       // 拖曳 / 縮放後閒置 20 秒 → 平滑飛回 DEFAULT_VIEW（只在全廠鳥瞰；單棟模式不飛回）
-      if (userMoved && focusKey === 'all' && !isFlying && !isShowcasing && now - lastInteract > RETURN_IDLE_MS) {
+      // 手機斷點不自動飛回（避免捲動頁面時鏡頭亂跳；切到「全廠」頁籤才飛回）
+      if (userMoved && !isMobile() && focusKey === 'all' && !isFlying && !isShowcasing && now - lastInteract > RETURN_IDLE_MS) {
         userMoved = false;
         flyCamera(CAM_PRESETS.all.pos, CAM_PRESETS.all.tar, 2.2, 'power2.inOut');
       }
@@ -3185,15 +3318,51 @@
       css2d.render(scene, camera);
     }
 
-    window.addEventListener('resize', () => {
+    let lastSize = '';
+    function syncSize() {
+      const pr = pixelRatio();
+      if (pr !== PIXEL_RATIO) { PIXEL_RATIO = pr; renderer.setPixelRatio(pr); composer.setPixelRatio(pr); }
       applyFraming();
       renderer.setSize(W(), H());
       composer.setSize(W(), H());
       css2d.setSize(W(), H());
+      lastSize = W() + 'x' + H() + '@' + pr;
+    }
+    window.addEventListener('resize', () => {
+      // 手機：網址列收合也會觸發 resize，但 3D 區塊（vh）大小不變 → 略過，免得鏡頭重新構圖
+      if (isMobile() && lastSize === W() + 'x' + H() + '@' + pixelRatio()) return;
+      syncSize();
     });
+    // 跨越 1024px 斷點（平板轉向 / 視窗縮放）：觸控模式、像素比、區塊大小一起切換
+    MQ_MOBILE.addEventListener('change', () => {
+      applyTouchMode();
+      requestAnimationFrame(() => { syncSize(); onLayoutChange(); });
+      if (!isMobile() && !stageVisible) { stageVisible = true; clock3D.getDelta(); if (!rafId) animate3D(); }
+    });
+    // 手機：3D 區塊大小由 CSS 決定（55vh / 橫向 70vh）→ 區塊尺寸變了就重設
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      if (isMobile() && lastSize !== W() + 'x' + H() + '@' + pixelRatio()) syncSize();
+    }).observe(container);
+    // 手機：3D 區塊捲出畫面時暫停 render loop，捲回來再恢復
+    if (window.IntersectionObserver) new IntersectionObserver((entries) => {
+      const vis = entries[entries.length - 1].isIntersecting || !isMobile();
+      if (vis === stageVisible) return;
+      stageVisible = vis;
+      if (vis && !rafId) { clock3D.getDelta(); animate3D(); }
+    }).observe(container);
+    // 手機：「兩指旋轉・縮放」提示，第一次兩指操作後隱藏；兩指時擋掉瀏覽器捲動，交給 OrbitControls
+    const touchHint = document.getElementById('touch-hint');
+    renderer.domElement.addEventListener('touchstart', (e) => {
+      if (e.touches.length >= 2 && touchHint) touchHint.classList.add('gone');
+    }, { passive: true });
+    renderer.domElement.addEventListener('touchmove', (e) => {
+      if (isMobile() && e.touches.length >= 2 && e.cancelable) e.preventDefault();
+    }, { passive: false });
 
     // 一切就緒才掛上畫布並開跑（中途失敗不會留下半成品）
     container.appendChild(renderer.domElement);
+    lastSize = W() + 'x' + H() + '@' + PIXEL_RATIO;
+    if (isMobile()) syncSize(); // 手機：畫布掛上後依 3D 區塊重設大小
     applyQuality(quality, false);
     renderer.shadowMap.needsUpdate = true;
     animate3D();
@@ -4710,7 +4879,7 @@
     qualityBtn.classList.toggle('off', q === 'low');
     document.body.classList.toggle('q-low', q === 'low');
   };
-  onQualityChange(lsGet('v4Quality') === 'low' ? 'low' : 'high', false);
+  onQualityChange(lsGet('v4Quality') === 'low' || (isMobile() && lsGet('v4Quality') !== 'high') ? 'low' : 'high', false);
   qualityBtn.addEventListener('click', () => {
     const next = qualityBtn.classList.contains('off') ? 'high' : 'low';
     try { localStorage.setItem('v4Quality', next); } catch (e) {}
@@ -4723,6 +4892,14 @@
   linksBtn.addEventListener('click', (e) => { e.stopPropagation(); setLinksOpen(linksMenu.hidden); });
   linksMenu.addEventListener('click', (e) => { if (e.target.closest('a')) setLinksOpen(false); });
   document.addEventListener('click', (e) => { if (!linksMenu.hidden && !e.target.closest('.links-dd')) setLinksOpen(false); });
+
+  // ≤1024px：☰ 選單（LIVE / 時鐘 / 畫質 / 環繞 / 標籤 / 主題）；桌機按鈕隱藏，.tb-extra 為 display:contents
+  const menuBtn = document.getElementById('btn-menu'), tbRight = menuBtn.closest('.tb-right');
+  function setMenuOpen(open) { tbRight.classList.toggle('menu-open', open); menuBtn.setAttribute('aria-expanded', String(open)); }
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setLinksOpen(false); setMenuOpen(!tbRight.classList.contains('menu-open')); });
+  linksBtn.addEventListener('click', () => setMenuOpen(false));
+  document.addEventListener('click', (e) => { if (tbRight.classList.contains('menu-open') && !e.target.closest('#tb-extra, #btn-menu')) setMenuOpen(false); });
+  MQ_MOBILE.addEventListener('change', () => setMenuOpen(false));
 
   // KPI 大數字 count-up：監看 refresh() 寫入的文字，數字變了就從目前顯示值滾動到新值；單位（%、PCS）另包 20px
   function countUpOnChange(el, unit) {
@@ -4993,7 +5170,7 @@
       flyToPreset(k.toLowerCase()); // 點卡片 = 飛進該棟（同頁籤行為）
       renderBuildingDetail(k);
     });
-    card.addEventListener('mouseenter', () => setBuildingHover(k));
+    card.addEventListener('mouseenter', () => setBuildingHover(k)); // 手機斷點由 setBuildingHover 略過
     card.addEventListener('mouseleave', () => setBuildingHover(null));
   });
 
