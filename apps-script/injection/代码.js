@@ -4,7 +4,7 @@
 
 // === 1. 建立所有分頁（一次性，之前執行過就不用再跑）===
 // ⚠️ 會清空所有分頁資料，執行前會跳確認視窗
-function buildSheets() {
+function _DANGER_buildSheets_清空全部_() {
   const ui = SpreadsheetApp.getUi();
   const ans = ui.alert(
     '⚠️ 重建分頁',
@@ -89,6 +89,10 @@ const BATCH_SHEET = '批次紀錄';
 const BATCH_HEADERS = ['批次ID', '機台', '模穴數', '件號1', '件號2', '料號', '模具編號', '批次數量', '開始時間', '開始人工號', '結束時間', '狀態'];
 const MACHINE_EXTRA_HEADERS = ['批次ID', '模穴數'];
 const BATCH_COL = BATCH_HEADERS.reduce((o, h, i) => (o[h] = i, o), {});  // 欄名 → 0-based index
+// 下拉選單資料：A 車型 / B 件號 / C 料號 固定；現場新增標記欄加在最後（前端只讀 A:C）
+const DD_SHEET = '下拉選單資料';
+const DD_EXTRA_HEADERS = ['來源', '新增日期'];
+const DD_SOURCE_FIELD = '現場新增';
 
 function setupBatchSchema() {
   const ss = SpreadsheetApp.getActive();
@@ -132,6 +136,15 @@ function setupBatchSchema() {
     }
     log.push(name + '：' + (added.length ? '補上 ' + added.join('、') : '欄位已存在，跳過'));
   });
+
+  // 下拉選單資料：最後面補「來源 | 新增日期」，既有欄位與資料不動（原本的資料留白）
+  const dd = ss.getSheetByName(DD_SHEET);
+  if (!dd) {
+    log.push('⚠️ 找不到分頁 ' + DD_SHEET);
+  } else {
+    const added = appendMissingHeaders_(dd, DD_EXTRA_HEADERS, styleHeader);
+    log.push(DD_SHEET + '：' + (added.length ? '補上 ' + added.join('、') : '欄位已存在，跳過'));
+  }
 
   Logger.log(log.join('\n'));
   try { SpreadsheetApp.getUi().alert('✅ setupBatchSchema 完成\n\n' + log.join('\n')); } catch (e) {}
@@ -283,6 +296,7 @@ function doPost(e) {
       ? [makeRow(partNo, qty, serial), makeRow(partNo2, 0, serial2)]
       : [makeRow(partNo, qty, serial)];
 
+    let addedParts = [], warning = '';
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
@@ -295,6 +309,15 @@ function doPost(e) {
         if (exists) return json({ ok: true, machine, pid, batchId, rows: 0, duplicate: true });
       }
       sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, width).setValues(rows);
+
+      // 生產紀錄已寫入 → 回寫下拉選單資料（同一把 ScriptLock 內，避免兩台同時送出寫入重複件號）
+      // 回寫失敗只記 log + 回傳 warning，不影響生產紀錄
+      try {
+        addedParts = appendPartsIfMissing_(model, cavity === 2 ? [partNo, partNo2] : [partNo], materialNo);
+      } catch (wbErr) {
+        console.log('下拉選單資料回寫失敗：' + wbErr + '｜' + model + ' / ' + partNo + ' / ' + partNo2 + ' / ' + materialNo);
+        warning = '件號回寫失敗：' + wbErr.message;
+      }
     } finally {
       lock.releaseLock();
     }
@@ -322,11 +345,52 @@ function doPost(e) {
       pid,
       batchId,
       rows: rows.length,
-      time: Utilities.formatDate(now, 'Asia/Taipei', 'HH:mm:ss')
+      time: Utilities.formatDate(now, 'Asia/Taipei', 'HH:mm:ss'),
+      addedParts,
+      warning
     });
   } catch (err) {
     return json({ ok: false, error: err.toString() });
   }
+}
+
+// 下拉選單資料 B 欄沒有這個件號（trim、不分大小寫）→ 在最後新增一列：車型、件號、料號、來源＝現場新增、新增日期
+// 只以件號判斷重複；件號必填，車型／料號空白照樣寫（之後手動補）。呼叫端已持有 ScriptLock。回傳實際新增的件號
+function appendPartsIfMissing_(model, parts, materialNo) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(DD_SHEET);
+  if (!sh) throw new Error('找不到「' + DD_SHEET + '」分頁');
+  const hmap = headerMap_(sh);
+  const cSrc = hmap['來源'], cDate = hmap['新增日期'];
+  if (cSrc == null || cDate == null) throw new Error('「' + DD_SHEET + '」缺少 來源／新增日期 欄，請先執行 setupBatchSchema');
+
+  const lastRow = sh.getLastRow();
+  const existing = new Set(lastRow > 1
+    ? sh.getRange(2, 2, lastRow - 1, 1).getDisplayValues().map(r => String(r[0]).trim().toUpperCase()).filter(Boolean)
+    : []);
+
+  model = String(model || '').trim();
+  materialNo = String(materialNo || '').trim();
+  const today = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+  const width = Math.max(3, cSrc + 1, cDate + 1);
+  const added = [], out = [];
+  parts.forEach(p => {
+    p = String(p || '').trim();
+    if (!p || existing.has(p.toUpperCase())) return;
+    existing.add(p.toUpperCase());  // 兩穴兩件號相同時只寫一次
+    const row = [model, p, materialNo];
+    while (row.length < width) row.push('');
+    row[cSrc] = DD_SOURCE_FIELD;
+    row[cDate] = today;
+    out.push(row);
+    added.push(p);
+  });
+  if (!out.length) return added;
+
+  const start = Math.max(lastRow, 1) + 1;
+  const need = start + out.length - 1 - sh.getMaxRows();
+  if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need);
+  sh.getRange(start, 1, out.length, width).setNumberFormat('@').setValues(out);  // 純文字，避免件號／日期被轉型
+  return added;
 }
 
 

@@ -1320,6 +1320,13 @@ tbody td.empty { font-family: var(--font-ui); }
 #retry-badge.show { display: inline-flex; }
 html[data-theme="light"] #retry-badge { color: #b45309; }
 #msg.warn { color: var(--warn); text-shadow: 0 0 10px var(--warn-fill); }
+/* 現場新增件號回寫結果（與 #msg 分開，不蓋掉「已送出」訊息） */
+#wb-note { font: 700 11.5pt var(--font-ui); transition: opacity 0.5s; }
+#wb-note:empty { display: none; }
+#wb-note.ok { color: var(--ok); }
+#wb-note.warn { color: var(--warn); }
+html[data-theme="light"] #wb-note.warn { color: #b45309; }
+#wb-note.fade { opacity: 0; }
 
 /* ── 履歷標籤列印區（平常隱藏；尺寸由 LABEL_W_MM / LABEL_H_MM 寫入 #label-page-style）── */
 #label-print-area { display: none; }
@@ -1592,6 +1599,7 @@ html[data-theme="light"] #retry-badge { color: #b45309; }
           <span id="retry-badge" title="寫入失敗的資料，每 15 秒自動重送"></span>
         </div>
         <div id="msg"></div>
+        <div id="wb-note"></div>
       </div>
     </section>
   </div>
@@ -2654,7 +2662,7 @@ html[data-theme="light"] #retry-badge { color: #b45309; }
       for (let q = getQueue(); q.length; q = getQueue()) {
         const item = q[0];
         try {
-          await postRecord(item);
+          handleWriteBack(await postRecord(item));
           sent++;
         } catch (e) {
           if (!e.rejected) break;   // 網路問題 → 下一輪再送
@@ -2671,7 +2679,8 @@ html[data-theme="light"] #retry-badge { color: #b45309; }
 
   // 寫入（不等結果）：成功 → 校正批次進度；網路失敗 → 進佇列；伺服器拒絕 → 紅字，不重送
   function uploadRecord(params) {
-    postRecord(params).then(() => {
+    postRecord(params).then(json => {
+      handleWriteBack(json);
       if (params.batchId && activeBatch && activeBatch.batchId === params.batchId) loadBatchProgress(params.batchId);
       if (getQueue().length) flushRetryQueue();
     }).catch(e => {
@@ -2685,6 +2694,29 @@ html[data-theme="light"] #retry-badge { color: #b45309; }
       setQueue(q);
       showMsg('⚠️ 上傳失敗，已加入待上傳佇列：' + friendlyErr(e), 'warn', false);
     });
+  }
+
+  // 寫入成功後的件號回寫結果：Apps Script 只在生產紀錄寫入成功後才回寫下拉選單資料
+  // （按「新增 "xxx"（未建檔）」當下不寫 Sheet）；有新增 → 提示＋重讀選單，有 warning → 提示但不擋作業
+  let wbTimer = null;
+  function handleWriteBack(json) {
+    if (!json) return;
+    const added = Array.isArray(json.addedParts) ? json.addedParts : [];
+    if (added.length) {
+      loadDropdowns().catch(e => console.error('[injection-report] 下拉選單重讀失敗', e))
+        .then(() => { updateMold(); updateLive(); });
+    }
+    const el = $('wb-note');
+    clearTimeout(wbTimer);
+    if (json.warning) {
+      console.error('[injection-report] ' + json.warning);
+      el.textContent = '⚠️ 件號回寫失敗，請通知 LEE';
+      el.className = 'warn';
+    } else if (added.length) {
+      el.textContent = `已新增件號 ${added.join('、')} 到選單（待確認）`;
+      el.className = 'ok';
+      wbTimer = setTimeout(() => el.classList.add('fade'), 8000);
+    }
   }
 
   // 送出：配號 → 印標 → 寫入；不等寫入結果，現場節奏優先
