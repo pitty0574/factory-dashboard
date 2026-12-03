@@ -17,6 +17,12 @@
  * POST body（JSON 字串，Content-Type: text/plain）：
  *      {action:'add', date, unit, shift, car, machine, partNo, name, qty,
  *       defectType, reason, respUnit, operator, note}
+ *      {action:'addBatch', records:[{id, createdAt, date, unit, shift, car, machine, partNo, name, qty,
+ *                                     defectType, reason, respUnit, operator, note}, ...]}
+ *        → {ok:true, saved:[id...], skipped:[id...], failed:[{id, error}]}
+ *        ID 欄使用前端送來的 id；ID 已存在者跳過（算成功，重複上傳不會產生重複資料）
+ *        建立時間＝平板填寫時間 createdAt（yyyy-MM-dd HH:mm:ss，缺少或格式不符時改用上傳時間）
+ *        上傳時間＝伺服器收到的時間（action=add 時兩者相同）
  *      {action:'delete', id}
  *      {action:'markPrinted', date, unit}
  * 錯誤一律回傳 {ok:false, error:訊息}。
@@ -50,7 +56,8 @@ var RECORD_FIELDS = [
   ['填寫人', 'operator'],
   ['狀態', 'status'],
   ['列印時間', 'printedAt'],
-  ['備註', 'note']
+  ['備註', 'note'],
+  ['上傳時間', 'uploadedAt']  // 新欄位一律加在最後，避免影響既有用欄位位置讀寫的邏輯
 ];
 
 // 以文字格式儲存的欄位（避免日期時區偏移、件號被轉成數字）
@@ -79,6 +86,8 @@ var PART_DEFAULTS = [
 ];
 
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+var ID_RE = /^[A-Za-z0-9-]{8,64}$/;  // addBatch 前端送來的 id（UUID）
+var DATETIME_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;  // addBatch 前端送來的 createdAt（平板填寫時間）
 
 /* ============================================================
  * 初始化（只需手動執行一次）
@@ -95,6 +104,14 @@ function setupSheets() {
       sh.getRange(1, colOf_(key), sh.getMaxRows(), 1).setNumberFormat('@');
     });
     sh.setFrozenRows(1);
+  } else {
+    // 既有分頁：只補缺少的表頭（例如新加在最後的「上傳時間」），已有內容則不覆蓋，不動資料
+    var recSheet = ss.getSheetByName(SHEET_RECORDS);
+    ensureRecordColumns_(recSheet);
+    RECORD_FIELDS.forEach(function (f, i) {
+      var cell = recSheet.getRange(1, i + 1);
+      if (String(cell.getDisplayValue()).trim() === '') cell.setValue(f[0]).setFontWeight('bold');
+    });
   }
 
   // (b) 下拉選單資料
@@ -214,6 +231,7 @@ function doPost(e) {
     var handler;
     switch (body.action) {
       case 'add': handler = addRecord_; break;
+      case 'addBatch': handler = addBatch_; break;
       case 'delete': handler = deleteRecord_; break;
       case 'markPrinted': handler = markPrinted_; break;
       default:
@@ -234,46 +252,116 @@ function doPost(e) {
   }
 }
 
+// 舊版頁面用的單筆新增（保留相容）
 function addRecord_(b) {
+  var built = buildRecord_(b);
+  if (built.error) return { ok: false, error: built.error };
+  var rec = built.rec;
+  rec.id = Utilities.getUuid();
+  rec.uploadedAt = nowStr_();
+  rec.createdAt = rec.uploadedAt;
+
+  appendRecordRows_([rec]);
+  writeBackMasters_(rec);
+  return { ok: true, id: rec.id };
+}
+
+// 離線佇列批次上傳：整批在 doPost 的同一個 ScriptLock 內執行
+function addBatch_(b) {
+  var list = b.records;
+  if (!Array.isArray(list)) return { ok: false, error: 'records 需為陣列' };
+
+  var existing = {};
+  var sh = mustSheet_(SHEET_RECORDS);
+  var lastRow = sh.getLastRow();
+  if (lastRow > 1) {
+    sh.getRange(2, colOf_('id'), lastRow - 1, 1).getDisplayValues().forEach(function (r) {
+      var v = String(r[0]).trim();
+      if (v) existing[v] = true;
+    });
+  }
+
+  var saved = [], skipped = [], failed = [], toWrite = [];
+  var now = nowStr_();
+  list.forEach(function (r) {
+    var id = r && r.id != null ? String(r.id).trim() : '';
+    if (!ID_RE.test(id)) { failed.push({ id: id, error: 'id 格式不正確' }); return; }
+    if (existing[id]) { skipped.push(id); return; }  // 已寫入過（例如回應遺失後重送）
+    var built = buildRecord_(r);
+    if (built.error) { failed.push({ id: id, error: built.error }); return; }
+    var createdAt = r.createdAt == null ? '' : String(r.createdAt).trim();
+    built.rec.id = id;
+    built.rec.createdAt = DATETIME_RE.test(createdAt) ? createdAt : now;
+    built.rec.uploadedAt = now;
+    existing[id] = true;  // 同一批內重複的 id 也只寫一次
+    toWrite.push(built.rec);
+  });
+
+  if (toWrite.length) {
+    try {
+      appendRecordRows_(toWrite);
+    } catch (writeErr) {
+      var msg = '寫入失敗：' + errMsg_(writeErr);
+      toWrite.forEach(function (rec) { failed.push({ id: rec.id, error: msg }); });
+      toWrite = [];
+    }
+  }
+  toWrite.forEach(function (rec) {
+    writeBackMasters_(rec);
+    saved.push(rec.id);
+  });
+
+  return { ok: true, saved: saved, skipped: skipped, failed: failed };
+}
+
+// 驗證並正規化一筆報廢資料（不含 id / createdAt / uploadedAt）；不合格回傳 {error}
+function buildRecord_(b) {
+  b = b || {};
   var rec = {};
   ['date', 'unit', 'shift', 'car', 'machine', 'partNo', 'name',
     'defectType', 'reason', 'respUnit', 'operator', 'note'].forEach(function (k) {
     rec[k] = b[k] == null ? '' : String(b[k]).trim();
   });
 
-  if (!DATE_RE.test(rec.date)) return { ok: false, error: '日期格式需為 yyyy-MM-dd' };
+  if (!DATE_RE.test(rec.date)) return { error: '日期格式需為 yyyy-MM-dd' };
   var required = [['unit', '單位'], ['shift', '班別'], ['car', '車型'], ['partNo', '件號'],
     ['name', '車色'], ['defectType', '不良類別'], ['reason', '不良原因'],
     ['respUnit', '責任單位'], ['operator', '填寫人']];
   for (var i = 0; i < required.length; i++) {
-    if (!rec[required[i][0]]) return { ok: false, error: '缺少欄位：' + required[i][1] };
+    if (!rec[required[i][0]]) return { error: '缺少欄位：' + required[i][1] };
   }
   var qty = Number(b.qty);
   if (!isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty) {
-    return { ok: false, error: '報廢數量需為正整數' };
+    return { error: '報廢數量需為正整數' };
   }
 
-  rec.id = Utilities.getUuid();
-  rec.createdAt = nowStr_();
   rec.qty = qty;
   rec.status = STATUS_UNPRINTED;
   rec.printedAt = '';
+  return { rec: rec };
+}
 
+// 一次寫入多列到報廢明細最後
+function appendRecordRows_(recs) {
   var sh = mustSheet_(SHEET_RECORDS);
-  var rowIdx = sh.getLastRow() + 1;
-  var range = sh.getRange(rowIdx, 1, 1, RECORD_FIELDS.length);
-  range.setNumberFormats([RECORD_FIELDS.map(function (f) {
+  ensureRecordColumns_(sh);
+  var range = sh.getRange(sh.getLastRow() + 1, 1, recs.length, RECORD_FIELDS.length);
+  var fmt = RECORD_FIELDS.map(function (f) {
     return TEXT_KEYS.indexOf(f[1]) >= 0 ? '@' : 'General';
-  })]);
-  range.setValues([RECORD_FIELDS.map(function (f) { return rec[f[1]]; })]);
+  });
+  range.setNumberFormats(recs.map(function () { return fmt; }));
+  range.setValues(recs.map(function (rec) {
+    return RECORD_FIELDS.map(function (f) { return rec[f[1]]; });
+  }));
+}
 
-  // 料號主檔回寫：失敗只記 log，不影響報廢明細的寫入結果（呼叫端已持有 ScriptLock）
+// 回寫料號主檔、下拉選單資料 D 不良原因 / E 責任單位：失敗只記 log，不影響報廢明細的寫入結果（呼叫端已持有 ScriptLock）
+function writeBackMasters_(rec) {
   try {
     appendPartIfMissing_(rec.car, rec.partNo, rec.name);
   } catch (partErr) {
     console.log('料號主檔回寫失敗：' + errMsg_(partErr) + '｜' + rec.car + ' / ' + rec.partNo + ' / ' + rec.name);
   }
-  // 下拉選單資料回寫：D 不良原因、E 責任單位（同樣失敗只記 log）
   [[4, rec.reason, '不良原因'], [5, rec.respUnit, '責任單位']].forEach(function (o) {
     try {
       appendOptionIfMissing_(o[0], o[1]);
@@ -281,8 +369,6 @@ function addRecord_(b) {
       console.log('下拉選單資料回寫失敗（' + o[2] + '）：' + errMsg_(optErr) + '｜' + o[1]);
     }
   });
-
-  return { ok: true, id: rec.id };
 }
 
 // 下拉選單資料第 col 欄（D2 起）沒有完全相同的值時，寫到該欄最後一個非空白格的下一格
@@ -405,17 +491,19 @@ function readRecords_() {
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return [];
   var tz = tz_();
-  var values = sh.getRange(2, 1, lastRow - 1, RECORD_FIELDS.length).getValues();
+  var nCols = Math.min(RECORD_FIELDS.length, sh.getMaxColumns());  // 尚未補「上傳時間」欄的舊分頁也能讀
+  var values = sh.getRange(2, 1, lastRow - 1, nCols).getValues();
   var out = [];
   values.forEach(function (row) {
     if (!String(row[0]).trim()) return; // 無 ID 的空列略過
     var o = {};
     RECORD_FIELDS.forEach(function (f, c) {
-      var v = row[c];
+      var v = c < nCols ? row[c] : '';
       switch (f[1]) {
         case 'date': o.date = toDateStr_(v, tz); break;
         case 'createdAt':
-        case 'printedAt': o[f[1]] = toDateTimeStr_(v, tz); break;
+        case 'printedAt':
+        case 'uploadedAt': o[f[1]] = toDateTimeStr_(v, tz); break;
         case 'qty': o.qty = v === '' ? 0 : Number(v); break;
         default: o[f[1]] = v == null ? '' : String(v).trim();
       }
@@ -423,6 +511,13 @@ function readRecords_() {
     out.push(o);
   });
   return out;
+}
+
+// 報廢明細欄數不足 RECORD_FIELDS 時在最右邊補欄
+function ensureRecordColumns_(sh) {
+  if (!sh) throw new Error('找不到分頁：' + SHEET_RECORDS);
+  var lack = RECORD_FIELDS.length - sh.getMaxColumns();
+  if (lack > 0) sh.insertColumnsAfter(sh.getMaxColumns(), lack);
 }
 
 function colOf_(key) {

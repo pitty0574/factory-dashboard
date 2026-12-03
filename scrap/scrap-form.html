@@ -56,12 +56,30 @@
 
   header {
     position: sticky; top: 0; z-index: 10;
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 10px 12px;
     background: var(--panel);
     border-bottom: 2px solid var(--accent);
     box-shadow: var(--glow);
   }
+  .hdr-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  /* 離線同步列：連線狀態 + 待上傳筆數 + 上傳按鈕 */
+  .sync-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
+  .net-pill {
+    padding: 4px 12px; border-radius: 999px; font-size: 1rem; font-weight: 700; white-space: nowrap;
+    border: 1px solid var(--ok); color: var(--ok); background: var(--ok-bg);
+  }
+  .net-pill.off { border-color: var(--err); color: var(--err); background: var(--err-bg); }
+  .pending-count { font-size: 1.15rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+  .pending-count.has { color: var(--lock); }
+  .upload-btn {
+    margin-left: auto; min-height: 56px; padding: 0 24px; border: none; border-radius: 8px;
+    background: var(--accent); color: var(--accent-ink);
+    font-size: 1.3rem; font-weight: 700; letter-spacing: 2px; cursor: pointer; box-shadow: var(--glow);
+  }
+  .upload-btn:disabled { opacity: .35; cursor: not-allowed; box-shadow: none; }
+  .opt-time { margin-top: 4px; font-size: 0.9rem; color: var(--muted); }
+  header .msg { margin-top: 6px; padding: 0.5rem 0.7rem; }
   .page-title {
     margin: 0;
     font-family: "Orbitron", var(--font-zh);
@@ -92,7 +110,7 @@
   label .req { color: var(--err); margin-left: 2px; }
 
   /* grid / flex 子元素不被內容撐破欄寬 */
-  .grid2 > *, .qty-row > *, .rec > *, header > *, .panel-title > *, .combo-option { min-width: 0; }
+  .grid2 > *, .qty-row > *, .rec > *, .hdr-row > *, .sync-bar > *, .panel-title > *, .combo-option { min-width: 0; }
 
   input, select {
     box-sizing: border-box; width: 100%; min-width: 0; height: 56px; margin: 0;
@@ -220,14 +238,27 @@
     font-size: 1.05rem; cursor: pointer;
   }
   .lock-tag { min-height: 52px; display: flex; align-items: center; justify-content: flex-end; color: var(--lock); font-size: 1rem; white-space: nowrap; }
+  .rec.pending { border-left: 3px solid var(--lock); }
+  .rec-status.pending { color: var(--lock); font-weight: 700; }
+  .rec-err { font-size: 0.95rem; color: var(--err); margin-top: 2px; word-break: break-all; }
+  .rec-group { margin-top: 1rem; font-size: 1rem; font-weight: 700; color: var(--muted); }
   .empty { color: var(--muted); text-align: center; padding: 0.8rem 0; font-size: 1.05rem; }
   .summary { font-size: 1rem; color: var(--muted); }
 </style>
 </head>
 <body>
 <header>
-  <h1 class="page-title">部件報廢申請</h1>
-  <button type="button" class="theme-btn" id="themeBtn" title="切換深淺色">☀</button>
+  <div class="hdr-row">
+    <h1 class="page-title">部件報廢申請</h1>
+    <button type="button" class="theme-btn" id="themeBtn" title="切換深淺色">☀</button>
+  </div>
+  <div class="sync-bar">
+    <span class="net-pill" id="netStatus">● 線上</span>
+    <span class="pending-count" id="pendingCount">待上傳 0 筆</span>
+    <button type="button" class="upload-btn" id="uploadBtn" disabled>⬆ 上傳</button>
+  </div>
+  <div class="opt-time" id="optTime"></div>
+  <div id="syncMsg" class="msg hidden"></div>
 </header>
 
 <div class="wrap">
@@ -338,12 +369,25 @@
 
   var LS_OPERATOR = 'scrapOperator';
   var LS_THEME = 'scrapTheme';
+  var LS_OPTIONS = 'scrap_options';
+  var LS_OPTIONS_TIME = 'scrap_options_time';
   var PLACEHOLDER = '請選擇';
+  // 從未同步過選單又離線時的備用值（同 scrap-api.gs 的預設）
+  var DEFAULT_OPTIONS = {
+    units: ['塗裝'],
+    shifts: ['日班', '夜班'],
+    defectTypes: ['異常', '換模', '開機'],
+    reasons: ['嚴重撞傷', '素材凹', '孔洞偏移', '掛架上掉落', '打磨破', '擦傷', '碰凸'],
+    respUnits: ['塗裝', '射出', '前處理', '素材廠商', '其他'],
+    parts: []
+  };
 
   var $ = function (id) { return document.getElementById(id); };
   var parts = [];
   var nameAutoFilled = false;
   var submitting = false;
+  var pending = [];        // IndexedDB 佇列的記憶體副本
+  var uploading = null;    // 進行中的上傳 Promise
 
   /* ---------- 共用 ---------- */
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -364,21 +408,92 @@
     return typeof SCRAP_API_URL === 'string' && /^https:\/\//.test(SCRAP_API_URL);
   }
 
-  function apiGet(params) {
-    return fetch(SCRAP_API_URL + '?' + new URLSearchParams(params).toString())
+  // 網路不穩時 fetch 可能卡很久，逾時就當失敗
+  function fetchJson(url, opts, ms) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(url, opts)
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (j) { if (!j.ok) throw new Error(j.error || '未知錯誤'); return j; });
+      .then(function (j) { if (!j.ok) throw new Error(j.error || '未知錯誤'); return j; })
+      .then(function (j) { clearTimeout(timer); return j; }, function (err) {
+        clearTimeout(timer);
+        if (err && err.name === 'AbortError') throw new Error('連線逾時');
+        if (err instanceof TypeError) throw new Error('無法連線');
+        throw err;
+      });
+  }
+
+  function apiGet(params) {
+    return fetchJson(SCRAP_API_URL + '?' + new URLSearchParams(params).toString(), {}, 20000);
   }
 
   function apiPost(body) {
-    return fetch(SCRAP_API_URL, {
+    return fetchJson(SCRAP_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
-    })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (j) { if (!j.ok) throw new Error(j.error || '未知錯誤'); return j; });
+    }, 60000);
   }
+
+  function isOnline() { return navigator.onLine !== false; }
+
+  function nowStr() {
+    var d = new Date();
+    return todayStr() + ' ' + [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) {
+      return String(n).padStart(2, '0');
+    }).join(':');
+  }
+
+  // 「yyyy/MM/dd HH:mm」
+  function fmtTime(ms) {
+    var d = new Date(ms);
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function newId() {
+    if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    // 舊版 Safari 沒有 randomUUID：用 getRandomValues 組 UUID v4
+    var b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    var h = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+
+  /* ---------- 待上傳佇列（IndexedDB）---------- */
+  var queueDb = (function () {
+    var dbp = null;
+    function open() {
+      if (!dbp) {
+        dbp = new Promise(function (resolve, reject) {
+          if (!window.indexedDB) { reject(new Error('此瀏覽器不支援 IndexedDB')); return; }
+          var req = indexedDB.open('scrap_offline', 1);
+          req.onupgradeneeded = function () { req.result.createObjectStore('queue', { keyPath: 'id' }); };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error); };
+        });
+        dbp.catch(function () { dbp = null; });  // 失敗下次重試
+      }
+      return dbp;
+    }
+    function run(mode, fn) {
+      return open().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction('queue', mode);
+          var req = fn(tx.objectStore('queue'));
+          tx.oncomplete = function () { resolve(req ? req.result : undefined); };
+          tx.onerror = tx.onabort = function () { reject(tx.error || new Error('IndexedDB 交易失敗')); };
+        });
+      });
+    }
+    return {
+      all: function () { return run('readonly', function (s) { return s.getAll(); }); },
+      put: function (items) { return run('readwrite', function (s) { items.forEach(function (it) { s.put(it); }); }); },
+      del: function (ids) { return run('readwrite', function (s) { ids.forEach(function (id) { s.delete(id); }); }); }
+    };
+  })();
 
   function showMsg(el, type, text) {
     el.className = 'msg ' + type;
@@ -647,7 +762,7 @@
   document.addEventListener('input', function (e) { if (e.target.classList) e.target.classList.remove('invalid'); });
   document.addEventListener('change', function (e) { if (e.target.classList) e.target.classList.remove('invalid'); });
 
-  /* ---------- 送出 ---------- */
+  /* ---------- 送出：先存平板，線上時自動上傳 ---------- */
   function clearDetail() {
     $('car').value = '';
     $('partNo').value = '';
@@ -661,11 +776,13 @@
     $('note').value = '';
   }
 
+  function recLabel(r) { return r.car + ' ' + r.partNo + ' ' + r.name + ' × ' + r.qty; }
+
+  var submitSeq = 0;
   function submit() {
     if (submitting) return;
     var msg = $('submitMsg');
     hideMsg(msg);
-    if (!apiReady()) { showMsg(msg, 'err', '尚未在 scrap-config.js 設定 API 網址'); return; }
 
     var reasonVal = $('reason').value.trim();
     var checks = [
@@ -689,8 +806,9 @@
       return;
     }
 
-    var body = {
-      action: 'add',
+    var rec = {
+      id: newId(),
+      savedAt: nowStr(),
       date: $('date').value,
       unit: $('unit').value,
       shift: $('shift').value,
@@ -705,81 +823,265 @@
       respUnit: $('respUnit').value.trim(),
       note: $('note').value.trim()
     };
-    lsSet(LS_OPERATOR, body.operator);
+    lsSet(LS_OPERATOR, rec.operator);
 
     submitting = true;
     var btn = $('submitBtn');
     btn.disabled = true;
-    btn.textContent = '送出中…';
+    btn.textContent = '儲存中…';
+    var seq = ++submitSeq;
+    function release() {
+      submitting = false;
+      btn.disabled = false;
+      btn.textContent = '送出';
+    }
 
-    apiPost(body)
+    queueDb.put([rec])
       .then(function () {
-        showMsg(msg, 'ok', '✔ 已送出：' + body.car + ' ' + body.partNo + ' ' + body.name + ' × ' + body.qty);
-        addLocalOptions(body);
+        addLocalOptions(rec, true);
         clearDetail();
-        loadRecords();
-        reloadOptions();
-      })
-      .catch(function (err) {
-        showMsg(msg, 'err', '送出失敗：' + err.message);
-      })
-      .then(function () {
-        submitting = false;
-        btn.disabled = false;
-        btn.textContent = '送出';
+        release();
+        return refreshPending().then(function () {
+          if (!apiReady() || !isOnline()) {
+            showMsg(msg, 'ok', '💾 已存入平板（離線，待上傳）：' + recLabel(rec));
+            return;
+          }
+          showMsg(msg, 'ok', '💾 已存入平板，上傳中…：' + recLabel(rec));
+          return uploadQueue().then(function () {
+            if (seq !== submitSeq) return;  // 已經又送出下一筆，訊息交給下一筆
+            var still = pending.filter(function (p) { return p.id === rec.id; })[0];
+            if (!still) showMsg(msg, 'ok', '✔ 已上傳：' + recLabel(rec));
+            else showMsg(msg, 'err', '已存入平板，自動上傳失敗（' + (still.lastError || '未知錯誤') + '），稍後可按上方「上傳」');
+          });
+        });
+      }, function (err) {
+        release();
+        showMsg(msg, 'err', '存入平板失敗：' + err.message);
       });
   }
   $('submitBtn').addEventListener('click', submit);
 
-  /* ---------- 今日已填 ---------- */
-  var recSeq = 0;
-  function loadRecords() {
-    var list = $('recList');
-    var date = $('date').value;
-    var unit = $('unit').value;
-    if (!apiReady() || !date || !unit) { list.innerHTML = '<div class="empty">—</div>'; $('recSummary').textContent = ''; return; }
-    var seq = ++recSeq;
-    list.innerHTML = '<div class="empty">載入中…</div>';
-    apiGet({ action: 'list', from: date, to: date, unit: unit })
-      .then(function (j) {
-        if (seq !== recSeq) return;
-        renderRecords(j.rows || []);
+  /* ---------- 上傳佇列 ---------- */
+  function refreshPending() {
+    return queueDb.all()
+      .then(function (items) {
+        pending = (items || []).sort(function (a, b) { return a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0; });
       })
       .catch(function (err) {
-        if (seq !== recSeq) return;
-        list.innerHTML = '<div class="msg err">載入失敗：' + esc(err.message) + '</div>';
-      });
+        showMsg($('syncMsg'), 'err', '讀取平板佇列失敗：' + err.message);
+      })
+      .then(function () { updateSyncBar(); renderList(); });
   }
 
-  function renderRecords(rows) {
-    rows.sort(function (a, b) { return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0; });
-    var total = rows.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
-    $('recSummary').textContent = $('date').value + ' ' + $('unit').value + '｜共 ' + rows.length + ' 筆，合計 ' + total;
-    if (!rows.length) { $('recList').innerHTML = '<div class="empty">尚無資料</div>'; return; }
+  function updateSyncBar() {
+    var on = isOnline();
+    var net = $('netStatus');
+    net.textContent = on ? '● 線上' : '● 離線';
+    net.classList.toggle('off', !on);
+    var n = pending.length;
+    var pc = $('pendingCount');
+    pc.textContent = '待上傳 ' + n + ' 筆';
+    pc.classList.toggle('has', n > 0);
+    var btn = $('uploadBtn');
+    btn.disabled = n === 0 || !!uploading || !apiReady();
+    btn.textContent = uploading ? '上傳中…' : '⬆ 上傳';
+  }
 
-    $('recList').innerHTML = rows.map(function (r) {
-      var printed = r.status === '已列印';
-      var action = printed
-        ? '<div class="lock-tag">🔒 已列印</div>'
-        : '<button type="button" class="del-btn" data-id="' + esc(r.id) + '">✕ 刪除</button>';
-      return '<div class="rec">' +
-        '<div><div class="rec-main">' + esc(r.car) + '　' + esc(r.partNo) + '　' + esc(r.name) + '</div>' +
-        '<div class="rec-sub">' + esc(r.shift) + '｜' + esc(r.defectType) + '｜' + esc(r.reason) + '｜' + esc(r.respUnit) + '</div>' +
-        '<div class="rec-status ' + (printed ? 'locked' : 'open') + '">' + esc(r.status) + '</div></div>' +
-        '<div><div class="rec-qty">× ' + esc(r.qty) + '</div>' + action + '</div>' +
-        '</div>';
-    }).join('');
+  // 佇列全部用 addBatch 一次送出；回傳成功（saved / skipped）的才移除，失敗的保留並記下原因
+  // 上傳中再呼叫：等這一輪結束後再跑一輪（期間新存入的資料也會送出）
+  function uploadQueue() {
+    if (uploading) return uploading.then(uploadQueue);
+    if (!apiReady()) return Promise.resolve({ saved: 0, failed: [], error: '尚未在 scrap-config.js 設定 API 網址' });
+
+    var run = queueDb.all().then(function (items) {
+      if (!items.length) return { saved: 0, failed: [] };
+      var records = items.map(function (it) {
+        return {
+          id: it.id, createdAt: it.savedAt, date: it.date, unit: it.unit, shift: it.shift, operator: it.operator,
+          car: it.car, machine: it.machine, partNo: it.partNo, name: it.name, qty: it.qty,
+          defectType: it.defectType, reason: it.reason, respUnit: it.respUnit, note: it.note
+        };
+      });
+      return apiPost({ action: 'addBatch', records: records }).then(function (j) {
+        var done = (j.saved || []).concat(j.skipped || []);
+        var errs = {};
+        (j.failed || []).forEach(function (f) { errs[f.id] = f.error || '未知錯誤'; });
+        var keep = items.filter(function (it) { return done.indexOf(it.id) < 0; });
+        keep.forEach(function (it) { it.lastError = errs[it.id] || '伺服器未回報此筆結果'; });
+        return queueDb.del(done)
+          .then(function () { return keep.length ? queueDb.put(keep) : null; })
+          .then(function () {
+            reloadOptions();
+            loadRecords();
+            return { saved: done.length, failed: keep };
+          });
+      }, function (err) {
+        items.forEach(function (it) { it.lastError = err.message; });
+        return queueDb.put(items).then(function () { return { saved: 0, failed: items, error: err.message }; });
+      });
+    }).catch(function (err) {
+      return { saved: 0, failed: [], error: err.message };
+    });
+
+    uploading = run.then(function (res) {
+      uploading = null;
+      return refreshPending().then(function () { return res; });
+    });
+    updateSyncBar();
+    return uploading;
+  }
+
+  function uploadResultText(res) {
+    if (res.error) return '上傳失敗：' + res.error + (res.failed.length ? '（' + res.failed.length + ' 筆保留在平板）' : '');
+    if (res.failed.length) {
+      return (res.saved ? '已上傳 ' + res.saved + ' 筆；' : '') + res.failed.length + ' 筆失敗：' +
+        uniq(res.failed.map(function (f) { return f.lastError; })).join('；');
+    }
+    return '✔ 已上傳 ' + res.saved + ' 筆';
+  }
+
+  var syncMsgTimer = null;
+  function showSyncResult(res) {
+    if (!res.saved && !res.failed.length && !res.error) return;
+    var ok = !res.error && !res.failed.length;
+    showMsg($('syncMsg'), ok ? 'ok' : 'err', uploadResultText(res));
+    clearTimeout(syncMsgTimer);
+    if (ok) syncMsgTimer = setTimeout(function () { hideMsg($('syncMsg')); }, 5000);
+  }
+
+  $('uploadBtn').addEventListener('click', function () {
+    hideMsg($('syncMsg'));
+    uploadQueue().then(showSyncResult);
+  });
+
+  // 開啟頁面 / 恢復連線時：佇列不為空就自動試一次
+  function tryAutoUpload() {
+    if (!apiReady() || !isOnline() || !pending.length) return;
+    uploadQueue().then(showSyncResult);
+  }
+
+  window.addEventListener('online', function () {
+    updateSyncBar();
+    reloadOptions();
+    loadRecords();
+    tryAutoUpload();
+  });
+  window.addEventListener('offline', function () {
+    updateSyncBar();
+    updateOptTime();
+    loadRecords();
+  });
+
+  window.addEventListener('beforeunload', function (e) {
+    if (!pending.length) return;
+    var text = '還有 ' + pending.length + ' 筆未上傳';
+    e.preventDefault();
+    e.returnValue = text;
+    return text;
+  });
+
+  /* ---------- 今日已填：平板待上傳 + 已上傳 ---------- */
+  var recSeq = 0;
+  var server = { state: 'none', rows: [], error: '' };  // state: none / loading / ok / offline / error
+
+  function loadRecords() {
+    var date = $('date').value;
+    var unit = $('unit').value;
+    var seq = ++recSeq;
+    if (!apiReady() || !date || !unit) server = { state: 'none', rows: [], error: '' };
+    else if (!isOnline()) server = { state: 'offline', rows: [], error: '' };
+    else {
+      server = { state: 'loading', rows: [], error: '' };
+      apiGet({ action: 'list', from: date, to: date, unit: unit })
+        .then(function (j) {
+          if (seq === recSeq) server = { state: 'ok', rows: j.rows || [], error: '' };
+        })
+        .catch(function (err) {
+          if (seq === recSeq) server = { state: isOnline() ? 'error' : 'offline', rows: [], error: err.message };
+        })
+        .then(function () { if (seq === recSeq) renderList(); });
+    }
+    renderList();
+  }
+
+  function recHtml(r, isPending, date, unit) {
+    var printed = !isPending && r.status === '已列印';
+    var other = isPending && (r.date !== date || r.unit !== unit) ? esc(r.date) + ' ' + esc(r.unit) + '｜' : '';
+    var status = isPending
+      ? '<div class="rec-status pending">⏳ 待上傳</div>' + (r.lastError ? '<div class="rec-err">上次失敗：' + esc(r.lastError) + '</div>' : '')
+      : '<div class="rec-status ' + (printed ? 'locked' : 'open') + '">' + esc(r.status) + '</div>';
+    var action = printed
+      ? '<div class="lock-tag">🔒 已列印</div>'
+      : '<button type="button" class="del-btn" data-id="' + esc(r.id) + '" data-pending="' + (isPending ? 1 : 0) + '">✕ 刪除</button>';
+    return '<div class="rec' + (isPending ? ' pending' : '') + '">' +
+      '<div><div class="rec-main">' + esc(r.car) + '　' + esc(r.partNo) + '　' + esc(r.name) + '</div>' +
+      '<div class="rec-sub">' + other + esc(r.shift) + '｜' + esc(r.defectType) + '｜' + esc(r.reason) + '｜' + esc(r.respUnit) + '</div>' +
+      status + '</div>' +
+      '<div><div class="rec-qty">× ' + esc(r.qty) + '</div>' + action + '</div>' +
+      '</div>';
+  }
+
+  function renderList() {
+    var date = $('date').value;
+    var unit = $('unit').value;
+    var pendIds = {};
+    pending.forEach(function (p) { pendIds[p.id] = 1; });
+
+    // 已上傳但還留在佇列（例如回應遺失）的，以待上傳那筆為準，避免重複顯示
+    var rows = server.state === 'ok' ? server.rows.filter(function (r) { return !pendIds[r.id]; }) : [];
+    rows.sort(function (a, b) { return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0; });
+
+    var html = '';
+    if (pending.length) {
+      html += '<div class="rec-group">平板待上傳（' + pending.length + ' 筆）</div>';
+      html += pending.map(function (p) { return recHtml(p, true, date, unit); }).join('');
+    }
+    html += '<div class="rec-group">已上傳' + (server.state === 'ok' ? '（' + rows.length + ' 筆）' : '') + '</div>';
+    switch (server.state) {
+      case 'ok':
+        html += rows.length ? rows.map(function (r) { return recHtml(r, false); }).join('') : '<div class="empty">尚無資料</div>';
+        break;
+      case 'loading': html += '<div class="empty">載入中…</div>'; break;
+      case 'offline': html += '<div class="empty">📴 離線中，無法讀取已上傳資料</div>'; break;
+      case 'error': html += '<div class="msg err">載入失敗：' + esc(server.error) + '</div>'; break;
+      default: html += '<div class="empty">—</div>';
+    }
+    $('recList').innerHTML = html;
+
+    var mine = pending.filter(function (p) { return p.date === date && p.unit === unit; });
+    var total = mine.concat(rows).reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
+    $('recSummary').textContent = date && unit
+      ? date + ' ' + unit + '｜待上傳 ' + mine.length + ' 筆' +
+        (server.state === 'ok' ? '、已上傳 ' + rows.length + ' 筆，合計 ' + total : '')
+      : '';
 
     var byId = {};
-    rows.forEach(function (r) { byId[r.id] = r; });
+    pending.forEach(function (p) { byId['p:' + p.id] = p; });
+    rows.forEach(function (r) { byId['s:' + r.id] = r; });
     Array.prototype.forEach.call($('recList').querySelectorAll('.del-btn'), function (btn) {
-      btn.addEventListener('click', function () { deleteRecord(byId[btn.getAttribute('data-id')], btn); });
+      var isPending = btn.getAttribute('data-pending') === '1';
+      var r = byId[(isPending ? 'p:' : 's:') + btn.getAttribute('data-id')];
+      btn.addEventListener('click', function () {
+        if (isPending) deletePending(r, btn);
+        else deleteRecord(r, btn);
+      });
     });
+  }
+
+  function deletePending(r, btn) {
+    if (!r) return;
+    if (uploading) { alert('上傳中，請稍候再刪除'); return; }
+    if (!confirm('確定刪除這筆（尚未上傳）？\n\n' + recLabel(r) + '\n' + r.reason)) return;
+    btn.disabled = true;
+    queueDb.del([r.id])
+      .then(refreshPending)
+      .catch(function (err) { alert('刪除失敗：' + err.message); btn.disabled = false; });
   }
 
   function deleteRecord(r, btn) {
     if (!r) return;
-    if (!confirm('確定刪除這筆？\n\n' + r.car + ' ' + r.partNo + ' ' + r.name + ' × ' + r.qty + '\n' + r.reason)) return;
+    if (!isOnline()) { alert('離線中，無法刪除已上傳的資料'); return; }
+    if (!confirm('確定刪除這筆？\n\n' + recLabel(r) + '\n' + r.reason)) return;
     btn.disabled = true;
     apiPost({ action: 'delete', id: r.id })
       .then(loadRecords)
@@ -794,7 +1096,7 @@
     Object.keys(COMBOS).forEach(function (k) { COMBOS[k].setHint(text); });
   }
 
-  /* ---------- 選單資料（記憶體）---------- */
+  /* ---------- 選單資料（記憶體 + localStorage 快取）---------- */
   // 車型 / 件號 / 車色 / 不良原因 / 責任單位：只覆蓋這幾項，不重設表頭的下拉選單
   function setMenuData(o) {
     parts = (o.parts || []).map(function (p) {
@@ -819,58 +1121,105 @@
     COMBOS.respUnit.setOptions(respUnitOpts);
   }
 
-  // 送出成功後立即把這筆的值併入建議清單（已存在不重複加），不等 API
-  function addLocalOptions(b) {
+  // 套用整份選單：表頭下拉保留目前選擇，再把平板佇列裡的新值併回建議清單
+  function applyOptions(o) {
+    fillSelect($('unit'), o.units || [], $('unit').value || '塗裝');
+    fillSelect($('shift'), o.shifts || [], $('shift').value, PLACEHOLDER);
+    fillSelect($('defectType'), o.defectTypes || [], $('defectType').value || '異常');
+    setMenuData(o);
+    pending.forEach(function (p) { addLocalOptions(p, false); });
+  }
+
+  function readOptionsCache() {
+    try { return JSON.parse(lsGet(LS_OPTIONS) || 'null'); } catch (e) { return null; }
+  }
+
+  // 送出後立即把這筆的值併入建議清單（已存在不重複加）；persist=true 時也寫進 localStorage 快取
+  function addLocalOptions(b, persist) {
     var car = String(b.car || '').trim().toUpperCase();
     var pn = String(b.partNo || '').trim().toUpperCase();
     var name = String(b.name || '').trim();
-    if (car && pn && name && !parts.some(function (p) { return p.car === car && p.partNo === pn && p.name === name; })) {
-      parts.push({ car: car, partNo: pn, name: name });
-    }
     var reason = String(b.reason || '').trim();
-    if (reason && reason !== '其他' && reasonOpts.indexOf(reason) < 0) reasonOpts.push(reason);
     var resp = String(b.respUnit || '').trim();
+    var newPart = car && pn && name && !parts.some(function (p) { return p.car === car && p.partNo === pn && p.name === name; });
+    if (newPart) parts.push({ car: car, partNo: pn, name: name });
+    if (reason && reason !== '其他' && reasonOpts.indexOf(reason) < 0) reasonOpts.push(reason);
     if (resp && respUnitOpts.indexOf(resp) < 0) respUnitOpts.push(resp);
     refreshMenus();
+
+    if (!persist) return;
+    var o = readOptionsCache() || JSON.parse(JSON.stringify(DEFAULT_OPTIONS));
+    o.parts = o.parts || []; o.reasons = o.reasons || []; o.respUnits = o.respUnits || [];
+    if (newPart) o.parts.push({ car: car, partNo: pn, name: name });
+    if (reason && o.reasons.indexOf(reason) < 0) o.reasons.push(reason);
+    if (resp && o.respUnits.indexOf(resp) < 0) o.respUnits.push(resp);
+    lsSet(LS_OPTIONS, JSON.stringify(o));
   }
 
-  // 背景重抓 options 覆蓋記憶體；失敗不提示，維持本機併入的結果；只採用最後一次請求的回應
+  var optFromCache = false;  // 最後一次抓 options 失敗 / 離線 → 目前用的是快取
+  function updateOptTime() {
+    var t = Number(lsGet(LS_OPTIONS_TIME));
+    $('optTime').textContent = t
+      ? '選單更新於 ' + fmtTime(t) + (optFromCache || !isOnline() ? '（使用平板快取）' : '')
+      : '選單尚未同步（使用預設選單）';
+  }
+
+  // 抓 options 覆蓋記憶體並存快取；失敗維持快取；只採用最後一次請求的回應
   var optSeq = 0;
   function reloadOptions() {
+    if (!apiReady()) return Promise.resolve();
+    if (!isOnline()) { optFromCache = true; updateOptTime(); return Promise.resolve(); }
     var seq = ++optSeq;
-    apiGet({ action: 'options', _t: Date.now() })
-      .then(function (o) { if (seq === optSeq) setMenuData(o); })
-      .catch(function () { /* ignore */ });
+    return apiGet({ action: 'options', _t: Date.now() })
+      .then(function (o) {
+        if (seq !== optSeq) return;
+        lsSet(LS_OPTIONS, JSON.stringify(o));
+        lsSet(LS_OPTIONS_TIME, String(Date.now()));
+        optFromCache = false;
+        applyOptions(o);
+        setComboHints('');
+        hideMsg($('loadMsg'));
+        updateOptTime();
+      })
+      .catch(function (err) {
+        if (seq !== optSeq) return;
+        optFromCache = true;
+        updateOptTime();
+        if (!readOptionsCache()) showMsg($('loadMsg'), 'err', '選單載入失敗：' + err.message + '（使用預設選單，可直接輸入）');
+      });
+  }
+
+  function registerOffline() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function (err) {
+        console.warn('Service Worker 註冊失敗', err);
+      });
+    }
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(function () { /* ignore */ });
+    }
   }
 
   function init() {
+    registerOffline();
     $('date').value = todayStr();
     $('operator').value = lsGet(LS_OPERATOR) || '';
     $('respUnit').value = '塗裝';
 
-    if (!apiReady()) {
-      showMsg($('loadMsg'), 'err', '尚未在 scrap-config.js 填入 Apps Script 部署網址');
-      $('recList').innerHTML = '<div class="empty">—</div>';
-      setComboHints('（未設定 API，可直接輸入）');
-      return;
-    }
+    var cached = readOptionsCache();
+    optFromCache = !!cached;
+    applyOptions(cached || DEFAULT_OPTIONS);
+    updateOptTime();
+    updateSyncBar();
 
-    showMsg($('loadMsg'), 'ok', '選單載入中…');
-    var seq = ++optSeq;
-    apiGet({ action: 'options', _t: Date.now() })
-      .then(function (o) {
-        hideMsg($('loadMsg'));
-        fillSelect($('unit'), o.units || [], '塗裝');
-        fillSelect($('shift'), o.shifts || [], null, PLACEHOLDER);
-        fillSelect($('defectType'), o.defectTypes || [], '異常');
-        if (seq === optSeq) setMenuData(o);
-        setComboHints('');
-        loadRecords();
-      })
-      .catch(function (err) {
-        showMsg($('loadMsg'), 'err', '選單載入失敗：' + err.message);
-        setComboHints('（選單載入失敗，可直接輸入）');
-      });
+    if (!apiReady()) showMsg($('loadMsg'), 'err', '尚未在 scrap-config.js 填入 Apps Script 部署網址（資料只會存在平板）');
+
+    refreshPending().then(function () {
+      pending.forEach(function (p) { addLocalOptions(p, false); });
+      reloadOptions();
+      loadRecords();
+      tryAutoUpload();
+    });
   }
   init();
 })();
