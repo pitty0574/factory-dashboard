@@ -450,6 +450,9 @@
     .cinsp-panel .ci-name b { font-size: 14px; }
     .cinsp-panel .ci-name small { display: block; font-size: 14px; color: var(--fg-mute); letter-spacing: 0.06em; text-transform: uppercase; }
     .cinsp-panel .ci-head .status-badge { white-space: nowrap; }
+    .cinsp-panel .ci-sub { margin-top: 6px; font-weight: 700; color: var(--fg); }
+    .cinsp-panel .ci-sub small { margin-left: 6px; font-size: 0.85em; font-weight: 500; color: var(--fg-mute); }
+    .cinsp-panel .ci-spec { margin-left: 4px; font-size: 0.85em; font-weight: 500; color: var(--fg-mute); }
     .cinsp-panel .ci-ng { color: var(--crit); }
     .cinsp-panel .ci-link { display: inline-block; margin-top: 6px; font-size: 14px; color: var(--info); text-decoration: none; font-weight: 700; }
     .cinsp-panel .ci-link:hover { text-decoration: underline; }
@@ -4479,14 +4482,14 @@
     const nameCol = colOf(find(f => f.type === 'employeeName'));
     const pidCol = colOf(find(f => f.type === 'employee'));
     const resultCol = colOf(find(f => f.type === 'result'));
-    const specCols = it.fields.filter(f => f.specParam).map(f => ({ f, col: colOf(f) }));
+    const panelCols = it.fields.filter(f => f.showInPanel).map(f => ({ f, col: colOf(f) })); // 卡片顯示欄位（config showInPanel）
     return rows.slice(1).map(r => {
       const hm = CI.toHHmm(cinspCell(r, timeCol)) || '';
       return {
         ymd: cinspCell(r, dateCol), min: cinspHmToMin(hm), hm,
         who: cinspCell(r, nameCol) || cinspCell(r, pidCol),
         ng: cinspCell(r, resultCol).toUpperCase() === 'NG',
-        specVals: specCols.map(({ f, col }) => ({ f, val: cinspCell(r, col) })),
+        panelVals: panelCols.map(({ f, col }) => ({ f, val: cinspCell(r, col) })),
         area: '',
       };
     });
@@ -4503,7 +4506,7 @@
       const t = cinspSerial(r[0]);
       const cells = r.slice(1).map(cinspNorm);
       const hit = areas.find(x => cells.includes(x.n)) || areas.find(x => cells.some(c => c.includes(x.n)));
-      return { ymd: t.ymd, min: t.min, hm: cinspMinToHm(t.min), who: cinspCell(r, whoCol), ng: false, specVals: [], area: hit ? hit.a : '' };
+      return { ymd: t.ymd, min: t.min, hm: cinspMinToHm(t.min), who: cinspCell(r, whoCol), ng: false, panelVals: [], area: hit ? hit.a : '' };
     });
   }
 
@@ -4622,13 +4625,14 @@
     }
     return x.confirmed && x.ngRecs.length ? '主管已確認 Confirmed' : '已完成 Done';
   }
-  function cinspNgHtml(rec) {
-    const specs = [...new Set(rec.specVals.map(({ f }) => CI.specText(CI.getSpec(f, cinspSettings))).filter(Boolean))];
-    const vals = rec.specVals.map(({ f, val }) => {
-      const bad = CI.isOutOfSpec(val, CI.getSpec(f, cinspSettings));
-      return `${esc(f.nameZh)} <b class="${bad ? 'ci-ng' : ''}">${esc(val || '—')}</b>`;
-    }).join(' · ');
-    return (vals || 'NG') + (specs.length ? `<br><span style="color:var(--fg-mute)">目前規格 ${esc(specs.join(' / '))}</span>` : '');
+  // 一筆紀錄的 showInPanel 欄位，一欄一列；有 specParam 的值後面附目前規格，超規紅字
+  function cinspDataRows(rec) {
+    return rec.panelVals.map(({ f, val }) => {
+      const spec = CI.getSpec(f, cinspSettings);
+      const st = CI.specText(spec);
+      const bad = CI.isOutOfSpec(val, spec);
+      return immRow(f.nameZh, `<b class="${bad ? 'ci-ng' : ''}">${esc(val || '—')}</b>` + (st ? `<small class="ci-spec">規格 ${esc(st)}</small>` : ''));
+    }).join('');
   }
   function cinspItemHtml(x, isAdmin) {
     const it = x.it;
@@ -4645,7 +4649,14 @@
       rows += immRow('截止時間', esc(x.deadlines.filter(Boolean).join(' / ') || '—'));
     }
     rows += immRow('最後填寫', x.last ? esc([x.last.hm, x.last.who].filter(Boolean).join(' · ') || '—') : '尚未填寫');
-    x.ngRecs.forEach(rec => { rows += immRow('NG' + (rec.hm ? ' ' + rec.hm : ''), cinspNgHtml(rec)); });
+    // 今日點檢數據（source 'script'）：不論燈號，只要今日有資料就顯示最新一筆；NG 超規值也在這裡標紅
+    if (it.source === 'script' && x.last && x.last.panelVals.length) {
+      rows += `<div class="ci-sub">今日點檢數據${x.count > 1 ? `<small>共 ${x.count} 筆</small>` : ''}</div>` + cinspDataRows(x.last);
+      // 較早的 NG 紀錄（非最新一筆）仍列出，避免最新一筆 OK 時看不到超規值
+      x.ngRecs.filter(rec => rec !== x.last).forEach(rec => {
+        rows += `<div class="ci-sub ci-ng">NG${rec.hm ? ' ' + esc(rec.hm) : ''}</div>` + cinspDataRows(rec);
+      });
+    }
     if (x.confirmed) {
       rows += immRow('主管已確認 Confirmed', esc(x.confirmed.note || '—') + (x.confirmed.time ? `<br><span style="color:var(--fg-mute)">${esc(x.confirmed.time)}</span>` : ''));
     }

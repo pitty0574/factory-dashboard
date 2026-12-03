@@ -36,7 +36,9 @@
          options: [],     // select / toggle 選項：字串，或 { value: '寫入值', en: '英文顯示' }
          inputmode: '',   // number 欄位的手機鍵盤：'decimal'（可輸入小數點）或 'numeric'
          specParam: '',   // 規格參數前綴，例如 'xxx' → 讀取系統設定的 xxx_min / xxx_max
-         requiredWhenNG: false  // 判定為 NG 時改為必填（用於備註）
+         requiredWhenNG: false, // 判定為 NG 時改為必填（用於備註）
+         showInPanel: false     // 選填；true = 3D 戰情室 C 棟點檢卡片顯示此欄（今日最新一筆，一欄一列；
+                                //   有 specParam 的值會附上目前規格，超規紅字）。僅 source 'script' 有效
        }
      ]
    }
@@ -79,10 +81,10 @@ window.C_INSPECTION = (function () {
         { key: 'weekday',      nameZh: '星期',     nameEn: 'Day',               type: 'weekday', from: 'date' },
         { key: 'coatingTime',  nameZh: '塗裝時間', nameEn: 'Coating Time',      type: 'time' },
         { key: 'measureTime',  nameZh: '量測時間', nameEn: 'Measure Time',      type: 'time', default: 'now' },
-        { key: 'panel1',       nameZh: '試片1',    nameEn: 'Panel 1',           type: 'number', inputmode: 'decimal', required: true, specParam: 'primer_ohm' },
-        { key: 'panel2',       nameZh: '試片2',    nameEn: 'Panel 2',           type: 'number', inputmode: 'decimal', required: true, specParam: 'primer_ohm' },
-        { key: 'supplier',     nameZh: '廠商',     nameEn: 'Supplier',          type: 'select', options: ['華山', '健裕', { value: '其他', en: 'Other' }] },
-        { key: 'filterBag',    nameZh: '濾袋更換', nameEn: 'Filter Bag Changed', type: 'toggle', required: true,
+        { key: 'panel1',       nameZh: '試片1',    nameEn: 'Panel 1',           type: 'number', inputmode: 'decimal', required: true, specParam: 'primer_ohm', showInPanel: true },
+        { key: 'panel2',       nameZh: '試片2',    nameEn: 'Panel 2',           type: 'number', inputmode: 'decimal', required: true, specParam: 'primer_ohm', showInPanel: true },
+        { key: 'supplier',     nameZh: '廠商',     nameEn: 'Supplier',          type: 'select', options: ['華山', '健裕', { value: '其他', en: 'Other' }], showInPanel: true },
+        { key: 'filterBag',    nameZh: '濾袋更換', nameEn: 'Filter Bag Changed', type: 'toggle', required: true, showInPanel: true,
           options: [{ value: '有', en: 'Yes' }, { value: '無', en: 'No' }] },
         { key: 'employeeId',   nameZh: '工號',     nameEn: 'Employee ID',       type: 'employee', required: true },
         { key: 'employeeName', nameZh: '姓名',     nameEn: 'Name',              type: 'employeeName', from: 'employeeId' },
