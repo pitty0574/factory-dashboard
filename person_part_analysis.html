@@ -789,9 +789,19 @@
 
   <!-- Employee Scoring（試跑階段：僅本機使用，尚未 commit）-->
   <div id="view-scoring" style="display:none;">
+    <!-- 評比組切換：只切換要編輯哪一組的權重／規則設定；計算時三組同時計算 -->
+    <div style="font-size:12px;color:#888;margin-bottom:6px;">切換組別僅編輯該組設定，計算時三組同時計算</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:1rem;">
+      <button id="scoreGroupBtn_bx" class="tab-btn" style="font-size:15px;font-weight:700;" onclick="setScoreGroup('bx')">補漆－保險桿</button>
+      <button id="scoreGroupBtn_mz" class="tab-btn" style="font-size:15px;font-weight:700;" onclick="setScoreGroup('mz')">補漆－馬自達</button>
+      <button id="scoreGroupBtn_rw" class="tab-btn" style="font-size:15px;font-weight:700;" onclick="setScoreGroup('rw')">整修</button>
+      <span id="scoreGroupInfo" style="font-size:12px;color:#888;"></span>
+    </div>
+
     <div style="background:#fff8ef;border:1px solid #e67e22;border-radius:10px;padding:0.6rem 1rem;margin-bottom:1rem;font-size:12px;color:#c8641a;">
       ⚠️ 試跑階段：評分規則與權重可隨時調整，結果僅供內部評估參考，尚未做為正式獎勵依據。
       <span id="scoreTfNote"></span>
+      <br>評分已剔除 min_interval 秒內車型＋部件＋顏色完全相同的重複輸入<span id="scoreDedupNote"></span>。
     </div>
 
     <!-- Section 1：時間範圍選擇 -->
@@ -822,18 +832,19 @@
         <div id="scoreWeightSum" style="font-size:12px;color:#888;">目前總和：100%</div>
       </div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;">
-        <div class="score-weight-field"><label>產量分</label><div class="score-weight-input-wrap"><input type="number" id="wQty" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field"><label>車型多樣性</label><div class="score-weight-input-wrap"><input type="number" id="wDiv" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field"><label>顏色多樣性</label><div class="score-weight-input-wrap"><input type="number" id="wCDiv" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field"><label>效率分</label><div class="score-weight-input-wrap"><input type="number" id="wEff" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field"><label>出勤分</label><div class="score-weight-input-wrap"><input type="number" id="wAtt" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wQtyField"><label>產量分</label><div class="score-weight-input-wrap"><input type="number" id="wQty" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wDivField"><label>車型多樣性</label><div class="score-weight-input-wrap"><input type="number" id="wDiv" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wCDivField"><label>顏色多樣性</label><div class="score-weight-input-wrap"><input type="number" id="wCDiv" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wCDifField"><label>顏色困難度</label><div class="score-weight-input-wrap"><input type="number" id="wCDif" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wEffField"><label>效率分</label><div class="score-weight-input-wrap"><input type="number" id="wEff" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wAttField"><label>出勤分</label><div class="score-weight-input-wrap"><input type="number" id="wAtt" onchange="onScoreWeightChange()" />%</div></div>
         <button class="btn btn-secondary" onclick="resetScoreWeights()">🔄 恢復預設</button>
       </div>
       <div id="scoreWeightWarn" style="display:none;color:#c0392b;font-size:12px;margin-top:8px;">權重總和需為 100%</div>
     </div>
 
-    <!-- Section 3：難度規則設定 -->
-    <div class="person-card" style="margin-bottom:1rem;">
+    <!-- Section 3：難度規則設定（僅保險桿組）-->
+    <div class="person-card" id="scoreRuleCard" style="margin-bottom:1rem;">
       <div style="font-size:18px;font-weight:700;margin-bottom:0.5rem;">🎯 難度規則設定</div>
       <div style="font-size:12px;color:#888;margin-bottom:0.75rem;">符合規則的實績會被賦予加權分數。若一筆實績同時符合多個規則，取分數最高的規則覆蓋。</div>
       <div style="overflow-x:auto;">
@@ -850,6 +861,28 @@
       <button class="btn btn-secondary" style="margin-top:10px;" onclick="addScoreRule()">+ 新增規則</button>
     </div>
 
+    <!-- Section 3b：顏色困難度設定（僅馬自達組）-->
+    <div class="person-card" id="scoreColorDiffCard" style="margin-bottom:1rem;display:none;">
+      <div style="font-size:18px;font-weight:700;margin-bottom:0.5rem;">🎨 顏色困難度設定</div>
+      <div style="font-size:12px;color:#888;margin-bottom:0.75rem;">只計馬自達紀錄：困難色積分 = Σ（該色件數 × 困難度分數），沒列出的顏色為 0 分。<br>顏色困難度分 = 保底分 + (100 − 保底分) × (本人困難色積分 ÷ 組內最高困難色積分)；組內最高為 0 時全員拿保底分。</div>
+      <div style="overflow-x:auto;">
+        <table class="score-rule-table" style="width:100%;border-collapse:collapse;">
+          <thead><tr>
+            <th style="text-align:center;">#</th>
+            <th>顏色代號</th>
+            <th style="text-align:center;">每件分數</th>
+            <th style="text-align:center;">操作</th>
+          </tr></thead>
+          <tbody id="scoreColorDiffTbody"></tbody>
+        </table>
+      </div>
+      <button class="btn btn-secondary" style="margin-top:10px;" onclick="addScoreColorDiff()">+ 新增顏色</button>
+      <div style="margin-top:12px;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        保底分：<input type="number" id="scoreColorDiffBase" min="0" max="100" style="width:64px;" onchange="onScoreColorDiffBaseChange(this.value)" /> 分
+        <span style="font-size:12px;color:#888;">（只做主力色的人也有這個分數）</span>
+      </div>
+    </div>
+
     <!-- Section 4：計算按鈕 -->
     <div style="display:flex;justify-content:center;margin-bottom:1.5rem;">
       <button id="scoreCalcBtn" class="btn btn-primary" style="font-size:16px;padding:12px 30px;border-radius:10px;" onclick="computeScoring()">📊 計算作業員評分</button>
@@ -859,29 +892,12 @@
       該期間內無有效資料
     </div>
 
-    <!-- Section 5：計算結果總覽表 -->
+    <!-- Section 5：計算結果（三組由上往下：保險桿 → 馬自達 → 整修，標題列可收合）-->
     <div id="scoreResultsWrap" style="display:none;">
-      <div class="person-card" style="margin-bottom:1rem;">
-        <div style="font-size:18px;font-weight:700;margin-bottom:0.75rem;">📋 評分結果總覽</div>
-        <div style="overflow-x:auto;">
-          <table class="score-result-table" style="width:100%;border-collapse:collapse;">
-            <thead><tr style="border-bottom:1px solid #ddd;color:#888;font-size:13px;font-weight:700;">
-              <th style="padding:8px 10px;text-align:center;">排名</th>
-              <th style="padding:8px 10px;text-align:left;">工號</th>
-              <th style="padding:8px 10px;text-align:left;">產量分</th>
-              <th style="padding:8px 10px;text-align:left;">車型多樣性</th>
-              <th style="padding:8px 10px;text-align:left;">顏色多樣性</th>
-              <th style="padding:8px 10px;text-align:left;">效率分</th>
-              <th style="padding:8px 10px;text-align:left;">出勤分</th>
-              <th style="padding:8px 10px;text-align:right;">加權總分</th>
-            </tr></thead>
-            <tbody id="scoreResultTbody"></tbody>
-          </table>
-        </div>
-        <div style="font-size:11px;color:#aaa;margin-top:6px;">點擊列可展開／收合該作業員的完整計算明細（Section 6）</div>
-        <div id="scoreExcludedNote" style="font-size:12px;color:#aaa;margin-top:8px;"></div>
-      </div>
-      <!-- Section 6：作業員計算明細 — 已改為點擊 Section 5 表格列時，直接在該列下方插入展開列呈現 -->
+      <div id="scoreSections"></div>
+      <!-- 排除名單：三組合併，依組別分段 -->
+      <div id="scoreExcludedNote"></div>
+      <!-- Section 6：作業員計算明細 — 點擊各區塊表格列時，直接在該列下方插入展開列呈現 -->
     </div>
   </div><!-- /view-scoring -->
 
@@ -936,13 +952,14 @@ const DEFAULT_CONFIG = {
 };
 
 // ── 系統設定（Google Sheet「系統設定」分頁，A2:B6 key-value，全員共用）──────────────
-const SYSTEM_SETTINGS_RANGE = '系統設定!A2:B6';
+const SYSTEM_SETTINGS_RANGE = '系統設定!A2:B20';
 const SYSTEM_SETTINGS_DEFAULTS = {
   sheet_name:   DEFAULT_CONFIG.sheetName,
   bx_target:    51,
   mz_target:    39,
   min_interval: 30,
-  pf_coef:      0.7
+  pf_coef:      0.7,
+  rework_target: null // 整修目標（作業員評分整修組用）；未設定時評分暫用 bx_target
 };
 function buildSystemSettings(raw) {
   const d  = SYSTEM_SETTINGS_DEFAULTS;
@@ -950,12 +967,14 @@ function buildSystemSettings(raw) {
   const mz = parseInt(raw.mz_target, 10);
   const mi = parseInt(raw.min_interval, 10);
   const pf = parseFloat(raw.pf_coef);
+  const rw = parseInt(raw.rework_target, 10);
   return {
     sheet_name:   (raw.sheet_name || '').trim() || d.sheet_name,
     bx_target:    Number.isFinite(bx) ? bx : d.bx_target,
     mz_target:    Number.isFinite(mz) ? mz : d.mz_target,
     min_interval: Number.isFinite(mi) ? mi : d.min_interval,
     pf_coef:      Number.isFinite(pf) ? pf : d.pf_coef,
+    rework_target: Number.isFinite(rw) && rw > 0 ? rw : d.rework_target,
   };
 }
 function showSystemSettingsWarning(msg) {
@@ -1009,6 +1028,8 @@ function applySystemSettings(settings) {
   localStorage.setItem('mzTarget', String(settings.mz_target));
   localStorage.setItem('minIntervalSec', String(settings.min_interval));
   localStorage.setItem('pf_coefficient', String(settings.pf_coef));
+  if (settings.rework_target > 0) localStorage.setItem('reworkTarget', String(settings.rework_target));
+  else localStorage.removeItem('reworkTarget');
   loadSettings();
   updatePipelineNotice();
   computeFilteredRecords();
@@ -1105,18 +1126,25 @@ let tfDiscountEnabled = localStorage.getItem('tfDiscountEnabled') === null
 
 // ── 作業員評分（試跑階段）狀態 ─────────────────────────────────────────────────
 let scoreUIInitialized = false;
-let scoreWeights = { qty: 30, div: 20, cdiv: 25, eff: 15, att: 10 };
-let scoreRules = [];
-let scoreFallbackScore = 1;
+let scoreGroup = 'bx'; // 目前「編輯設定」的組別 'bx' 補漆－保險桿 / 'mz' 補漆－馬自達 / 'rw' 整修（localStorage scoreGroup）；計算時三組同時算
+let scoreWeightsByGroup = {}; // 每組各自的權重 { bx:{qty,div,cdiv,eff,att}, mz:{qty,div,cdif,eff,att}, rw:{qty,div,eff,att} }
+let scoreRules = [];          // 難度規則（僅保險桿組）
+let scoreFallbackScore = 1;   // 難度規則「其他一律」分數（僅保險桿組）
+let scoreColorDiff = [];      // 顏色困難度清單（僅馬自達組）[{ color, score }]
+let scoreColorDiffBase = 50;  // 顏色困難度保底分（僅馬自達組，localStorage scoreColorDiffBase_mz）
 let scoreRangeMode = 'lastmonth';
-let scoreResult = null; // { start, end, rows:[...], excludedCount, weights, maxQty, maxDiv, maxColorDiv }
-let scoreSelectedPid = null;
+// { bx:{...}, mz:{...}, rw:{...} }，每組 = { group, start, end, minSec, rows:[...], excluded:[{pid,reason,unassigned?}], weights, targets, groupTarget, effFull, effZero, maxQty, maxDiv, maxColorDiv, maxColorDiff, colorDiffBase, error? }
+let scoreResult = null;
+let scoreReworkRecords = null; // 整修資料快取（計算時才讀）
+let scoreReworkLoading = null; // 整修資料讀取中的 Promise
+let scoreOpenKeys = new Set(); // 展開明細的列，key =「組別:工號」（每組最多展開一列）
+let scoreComputing = false;
 
-// ── 員工表（Google Sheet「員工表」分頁：A 工號 / B 姓名 / C 崗位 / D 狀態）────────────
+// ── 員工表（Google Sheet「員工表」分頁：A 工號 / B 姓名 / C 崗位 / D 狀態 / E 評比組）──
 // 工號顯示為「8631 (麥爾)」；狀態=離職 的工號整筆資料過濾掉（不顯示、不計入統計）
-const WORKER_SHEET_RANGE = '員工表!A2:D1000';
+const WORKER_SHEET_RANGE = '員工表!A2:E1000';
 const WORKER_MAP_REFRESH_MS = 15 * 60 * 1000; // 員工表每 15 分鐘重讀一次（看板 refresh 不重讀，省 API 配額）
-let WORKER_MAP = {}; // { '8631': { name:'麥爾', role:'補漆', active:true }, ... }
+let WORKER_MAP = {}; // { '8631': { name:'麥爾', role:'補漆', active:true, group:'保險桿' }, ... }（group = E 欄評比組，僅作業員評分使用）
 let rawRecords = []; // 從 Sheets 讀到、尚未過濾離職員工的原始記錄；allRecords = rawRecords 去掉離職員工
 
 async function loadWorkerMap() {
@@ -1129,12 +1157,13 @@ async function loadWorkerMap() {
     const rows = json.values || [];
     const map = {};
     rows.forEach(r => {
-      const [id, name, role, status] = r;
+      const [id, name, role, status, group] = r;
       if (!id || !String(id).trim()) return;
       map[String(id).trim()] = {
         name:   (name || '').trim(),
         role:   (role || '').trim(),
-        active: (status || '').trim() !== '離職'
+        active: (status || '').trim() !== '離職',
+        group:  (group || '').trim()
       };
     });
     WORKER_MAP = map;
@@ -4458,12 +4487,35 @@ function copyAIQualityData() {
 // record 欄位: [date, pid, type, tsMin, carModel, partType, code, points]
 // ══════════════════════════════════════════════════════════════════════════
 
+// ── 評比組（保險桿／馬自達／整修 各自排名）───────────────────────────────────
+// 每人只在自己的組排名；保險桿、馬自達組用補漆資料（allRecords），整修組用「整修階段」資料
+const SCORE_GROUP_KEYS = ['bx', 'mz', 'rw'];
+const SCORE_DIM_LABELS = { qty:'產量分', div:'車型多樣性', cdiv:'顏色多樣性', cdif:'顏色困難度', eff:'效率分', att:'出勤分' };
+const SCORE_DIM_INPUT_IDS = { qty:'wQty', div:'wDiv', cdiv:'wCDiv', cdif:'wCDif', eff:'wEff', att:'wAtt' };
+const SCORE_DIM_VALUE_KEYS = { qty:'qty100', div:'div100', cdiv:'colorDiv100', cdif:'colorDiff100', eff:'eff100', att:'att100' };
+const SCORE_GROUPS = {
+  bx: { label:'補漆－保險桿', dims:['qty','div','cdiv','eff','att'], defaultWeights:{ qty:30, div:20, cdiv:25, eff:15, att:10 } },
+  mz: { label:'補漆－馬自達', dims:['qty','div','cdif','eff','att'], defaultWeights:{ qty:35, div:10, cdif:15, eff:25, att:15 } },
+  rw: { label:'整修',         dims:['qty','div','eff','att'],        defaultWeights:{ qty:40, div:15, eff:30, att:15 } },
+};
+const SCORE_AREA_LABELS = { bx:'保險桿', mz:'馬自達', rw:'整修' };
+function scoreKey(base, g) { return `${base}_${g}`; }
+function getScoreWeights() { return scoreWeightsByGroup[scoreGroup]; }
+
 function defaultScoreRules() {
   return [
     { type: 'model+part', model: 'RV', part: 'BL', color: '', score: 3 },
     { type: 'model+part', model: 'PU', part: 'BL', color: '', score: 3 },
     { type: 'color',      model: '',   part: '',   color: '46V', score: 10 },
     { type: 'color',      model: '',   part: '',   color: 'UC',  score: 10 },
+  ];
+}
+function defaultScoreColorDiff() {
+  return [
+    { color: '46V', score: 10 },
+    { color: 'TAS', score: 8 },
+    { color: '41W', score: 5 },
+    { color: '51',  score: 5 },
   ];
 }
 const SCORE_TYPE_LABELS = { model:'車型', part:'部件', color:'顏色', 'model+part':'車型+部件', 'model+color':'車型+顏色', 'model+part+color':'車型+部件+顏色' };
@@ -4480,49 +4532,190 @@ function scoreConditionFields(type) {
 }
 function scoreFieldLabel(f) { return f==='model' ? '車型' : f==='part' ? '部件' : '顏色'; }
 
+function isValidScoreWeights(w, g) {
+  return !!w && SCORE_GROUPS[g].dims.every(d => typeof w[d] === 'number');
+}
+function readScoreJson(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch(e) { return null; }
+}
 function loadScoreSettings() {
-  try {
-    const w = JSON.parse(localStorage.getItem('scoreWeights'));
-    // v3 權重維度（qty/div/cdiv/eff/att，五維：拿掉品質效率與特殊專精，多樣性拆成車型/顏色）
-    // 與 v1（qty/tech/eff/att）、v2（qty/qeff/div/spec/eff/att）皆不相容，偵測不到 cdiv 欄位一律忽略舊值改用新預設
-    if (w && typeof w.qty==='number' && typeof w.div==='number' && typeof w.cdiv==='number' && typeof w.eff==='number' && typeof w.att==='number') {
-      scoreWeights = w;
-    } else if (w) {
-      console.log('評分規則已升級為 v3：拿掉品質效率、拆分多樣性');
-    }
-  } catch(e) {}
-  try {
-    const r = JSON.parse(localStorage.getItem('scoreRules'));
-    scoreRules = (Array.isArray(r) && r.length) ? r : defaultScoreRules();
-  } catch(e) { scoreRules = defaultScoreRules(); }
+  const sg = localStorage.getItem('scoreGroup');
+  scoreGroup = SCORE_GROUPS[sg] ? sg : 'bx';
+
+  // 權重：每組各存一份（scoreWeights_bx/_mz/_rw）；保險桿組第一次載入沿用舊 key scoreWeights（v3：qty/div/cdiv/eff/att）
+  SCORE_GROUP_KEYS.forEach(g => {
+    let w = readScoreJson(scoreKey('scoreWeights', g));
+    if (!w && g === 'bx') w = readScoreJson('scoreWeights');
+    const dims = SCORE_GROUPS[g].dims;
+    scoreWeightsByGroup[g] = isValidScoreWeights(w, g)
+      ? Object.fromEntries(dims.map(d => [d, w[d]]))
+      : { ...SCORE_GROUPS[g].defaultWeights };
+  });
+
+  // 難度規則／預設分數（僅保險桿組）：第一次載入沿用舊 key scoreRules、scoreFallbackScore
+  let r = readScoreJson(scoreKey('scoreRules', 'bx'));
+  let rulesDirty = false;
+  if (!Array.isArray(r)) { r = readScoreJson('scoreRules'); rulesDirty = true; }
+  scoreRules = (Array.isArray(r) && r.length) ? r : defaultScoreRules();
   // 46V/UC 難度分數由 30 分改回 10 分：僅遷移仍停留在上一版預設值(30)的規則，避免覆蓋使用者手動調整過的分數
-  let rulesMigrated = false;
-  scoreRules.forEach(r => {
-    if (r.type === 'color' && ['46V','UC'].includes((r.color||'').trim().toUpperCase()) && r.score === 30) {
-      r.score = 10; rulesMigrated = true;
+  scoreRules.forEach(rule => {
+    if (rule.type === 'color' && ['46V','UC'].includes((rule.color||'').trim().toUpperCase()) && rule.score === 30) {
+      rule.score = 10; rulesDirty = true;
     }
   });
-  if (rulesMigrated) saveScoreRules();
-  const fb = localStorage.getItem('scoreFallbackScore');
+  if (rulesDirty) saveScoreRules();
+  let fb = localStorage.getItem(scoreKey('scoreFallbackScore', 'bx'));
+  if (fb == null) fb = localStorage.getItem('scoreFallbackScore');
   scoreFallbackScore = fb != null ? (parseFloat(fb) || 0) : 1;
+
+  // 顏色困難度清單（僅馬自達組）
+  const cd = readScoreJson(scoreKey('scoreColorDiff', 'mz'));
+  scoreColorDiff = Array.isArray(cd) ? cd : defaultScoreColorDiff();
+  const cb = parseFloat(localStorage.getItem(scoreKey('scoreColorDiffBase', 'mz')));
+  scoreColorDiffBase = isNaN(cb) ? 50 : Math.max(0, Math.min(100, cb));
+
   scoreRangeMode = localStorage.getItem('scoreRangeMode') || 'lastmonth';
 }
-function saveScoreRules() { localStorage.setItem('scoreRules', JSON.stringify(scoreRules)); }
+function saveScoreRules() { localStorage.setItem(scoreKey('scoreRules', 'bx'), JSON.stringify(scoreRules)); }
+function saveScoreColorDiff() { localStorage.setItem(scoreKey('scoreColorDiff', 'mz'), JSON.stringify(scoreColorDiff)); }
+
+// 評分用目標值：保險桿 bx_target、馬自達 mz_target、整修 rework_target（系統設定未設時暫用 bx_target）
+function getScoreTargets() {
+  const d = SYSTEM_SETTINGS_DEFAULTS;
+  const bx = parseInt(localStorage.getItem('bxTarget'), 10);
+  const mz = parseInt(localStorage.getItem('mzTarget'), 10);
+  const rw = parseInt(localStorage.getItem('reworkTarget'), 10);
+  const bxT = bx > 0 ? bx : d.bx_target;
+  return { bx: bxT, mz: mz > 0 ? mz : d.mz_target, rw: rw > 0 ? rw : bxT, rwIsFallback: !(rw > 0) };
+}
 
 function buildScoringSettingsUI() {
   if (!scoreUIInitialized) { loadScoreSettings(); scoreUIInitialized = true; }
   const tfNoteEl = document.getElementById('scoreTfNote');
-  if (tfNoteEl) tfNoteEl.textContent = tfDiscountEnabled ? '　產量分／效率分已套用小件車型折算（TF 0.3／PF 0.7）。' : '';
+  if (tfNoteEl) tfNoteEl.textContent = tfDiscountEnabled ? `　產量分／效率分已套用小件車型折算（TF 0.3／PF ${getPfCoefficient().toFixed(2)}）。` : '';
+  const minSec = getMinIntervalSec();
+  const dedupNoteEl = document.getElementById('scoreDedupNote');
+  if (dedupNoteEl) dedupNoteEl.textContent = minSec > 0 ? `（目前 ${minSec} 秒）` : '（目前 min_interval ≤ 0，未過濾）';
+  renderScoreGroupTabs();
   document.getElementById('scoreRangeMode').value = scoreRangeMode;
   document.getElementById('scoreCustomWrap').style.display = scoreRangeMode==='custom' ? 'inline-flex' : 'none';
   updateScoreRangeLabel();
   renderScoreWeightInputs();
-  renderScoreRules();
+  document.getElementById('scoreRuleCard').style.display = scoreGroup === 'bx' ? '' : 'none';
+  document.getElementById('scoreColorDiffCard').style.display = scoreGroup === 'mz' ? '' : 'none';
+  if (scoreGroup === 'bx') renderScoreRules();
+  if (scoreGroup === 'mz') renderScoreColorDiff();
   if (scoreResult) renderScoreResults();
   else {
     document.getElementById('scoreResultsWrap').style.display = 'none';
     document.getElementById('scoreNoData').style.display = 'none';
   }
+}
+
+// ── Section 0：評比組切換 ────────────────────────────────────────────────────
+function renderScoreGroupTabs() {
+  SCORE_GROUP_KEYS.forEach(g => {
+    const btn = document.getElementById('scoreGroupBtn_' + g);
+    if (btn) btn.classList.toggle('active', g === scoreGroup);
+  });
+  const t = getScoreTargets();
+  const info = document.getElementById('scoreGroupInfo');
+  if (scoreGroup === 'rw' && t.rwIsFallback) {
+    info.innerHTML = `本組目標：<span style="color:#c0392b;">${t.rw} 隻/日（暫用目標：系統設定未設 rework_target，暫用保險桿目標）</span>`;
+  } else {
+    info.textContent = `本組目標：${t[scoreGroup]} 隻/日`;
+  }
+}
+// 只切換「要編輯哪一組的設定」，不影響已算出的三組結果
+function setScoreGroup(g) {
+  if (!SCORE_GROUPS[g] || g === scoreGroup) return;
+  scoreGroup = g;
+  localStorage.setItem('scoreGroup', g);
+  buildScoringSettingsUI();
+}
+
+// ── 整修資料（lazy load，讀過即快取）──────────────────────────────────────────
+// 欄位比照 paint-stations.html parseRows：A 時間戳記 / B 記錄日期 / C 工號 / D 車型 / E 部件 / F 顏色（有 header 時依名稱自動對應）
+const SCORE_REWORK_RANGE = '整修階段!A:F';
+function parseScoreReworkRows(values) {
+  if (!values.length) return [];
+  const col = { ts: 0, date: 1, pid: 2, model: 3, part: 4, color: 5 };
+  const header = values[0].map(h => String(h || '').trim());
+  const isHeader = header[1] && !/^\d/.test(header[1]);
+  if (isHeader) {
+    header.forEach((h, i) => {
+      if (/時間戳記/.test(h))            col.ts = i;
+      else if (/記錄日期|日期/.test(h))  col.date = i;
+      else if (/工號|員工|人員/.test(h)) col.pid = i;
+      else if (/車型/.test(h))           col.model = i;
+      else if (/種類|部件/.test(h))      col.part = i;
+      else if (/顏色/.test(h))           col.color = i;
+    });
+  }
+  const out = [];
+  (isHeader ? values.slice(1) : values).forEach(row => {
+    const rawDate = String(row[col.date] || '').trim();
+    const pid = String(row[col.pid] || '').trim();
+    if (!rawDate || !pid) return;
+    const date = normalizeDate(rawDate.split(/\s+/)[0]);
+    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(date)) return;
+    const rawTs = String(row[col.ts] || '').trim();
+    out.push([
+      date, pid.padStart(4, '0'), 'rw',
+      parseTimestampMinutes(rawTs),
+      String(row[col.model] || '').trim(),
+      String(row[col.part]  || '').trim(),
+      String(row[col.color] || '').trim().toUpperCase(),
+      null,
+      parseTimestampMs(rawTs),
+    ]);
+  });
+  return out;
+}
+function loadScoreReworkRecords() {
+  if (scoreReworkRecords) return Promise.resolve(scoreReworkRecords);
+  if (scoreReworkLoading) return scoreReworkLoading;
+  const cfg = getConfig();
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${cfg.id}/values/${encodeURIComponent(SCORE_REWORK_RANGE)}?key=${cfg.key}`;
+  scoreReworkLoading = fetch(url)
+    .then(async res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      scoreReworkRecords = parseScoreReworkRows(json.values || []);
+      console.log(`[評分] 整修資料已載入 ${scoreReworkRecords.length} 筆`);
+      return scoreReworkRecords;
+    })
+    .finally(() => { scoreReworkLoading = null; }); // 失敗不快取，下次可重試
+  return scoreReworkLoading;
+}
+
+// ── 評比組判定 ──────────────────────────────────────────────────────────────
+// a. 員工表 E 欄有值 → 用 E 欄；b. E 空白且崗位=補漆 → 依期間等效產量，馬自達較多歸馬自達，否則保險桿；
+// c. E 空白且崗位=整修 → 整修；d. 其他 → 不參加評分（回傳 excludedReason）
+function parseScoreGroupLabel(s) {
+  if (/保險桿/.test(s)) return 'bx';
+  if (/馬自達/.test(s)) return 'mz';
+  if (/整修/.test(s))   return 'rw';
+  return null;
+}
+function resolveScoreGroup(pid, paintRecs) {
+  const info = WORKER_MAP[pid];
+  if (!info) return { excludedReason: '員工表查無此工號' };
+  const label = (info.group || '').trim();
+  if (label) {
+    const g = parseScoreGroupLabel(label);
+    return g ? { group: g, note: '' } : { excludedReason: `評比組「${label}」無法識別` };
+  }
+  if (info.role === '補漆') {
+    let bxQ = 0, mzQ = 0;
+    paintRecs.forEach(r => { if (r[2] === 'mz') mzQ += recEqQty(r); else bxQ += recEqQty(r); });
+    return {
+      group: mzQ > bxQ ? 'mz' : 'bx',
+      note: `員工表未填評比組，依期間等效產量自動歸組（保險桿 ${fmtQty(bxQ)}／馬自達 ${fmtQty(mzQ)}）`,
+    };
+  }
+  if (info.role === '整修') return { group: 'rw', note: '' };
+  return { excludedReason: `崗位「${info.role || '未填'}」不參加評分` };
 }
 
 // ── Section 1：時間範圍 ──────────────────────────────────────────────────────
@@ -4561,45 +4754,52 @@ function updateScoreRangeLabel() {
   label.textContent = `${start.replace(/-/g,'/')} ～ ${end.replace(/-/g,'/')}（共 ${days} 天）`;
 }
 
-// ── Section 2：權重設定 ──────────────────────────────────────────────────────
+// ── Section 2：權重設定（依組別顯示欄位）──────────────────────────────────────
 function renderScoreWeightInputs() {
-  document.getElementById('wQty').value  = scoreWeights.qty;
-  document.getElementById('wDiv').value  = scoreWeights.div;
-  document.getElementById('wCDiv').value = scoreWeights.cdiv;
-  document.getElementById('wEff').value  = scoreWeights.eff;
-  document.getElementById('wAtt').value  = scoreWeights.att;
+  const w = getScoreWeights();
+  const dims = SCORE_GROUPS[scoreGroup].dims;
+  Object.entries(SCORE_DIM_INPUT_IDS).forEach(([d, id]) => {
+    const show = dims.includes(d);
+    document.getElementById(id + 'Field').style.display = show ? '' : 'none';
+    document.getElementById(id).value = show ? w[d] : '';
+  });
   updateScoreWeightSum();
 }
 function onScoreWeightChange() {
-  scoreWeights = {
-    qty:  parseFloat(document.getElementById('wQty').value)  || 0,
-    div:  parseFloat(document.getElementById('wDiv').value)  || 0,
-    cdiv: parseFloat(document.getElementById('wCDiv').value) || 0,
-    eff:  parseFloat(document.getElementById('wEff').value)  || 0,
-    att:  parseFloat(document.getElementById('wAtt').value)  || 0,
-  };
-  localStorage.setItem('scoreWeights', JSON.stringify(scoreWeights));
+  const w = {};
+  SCORE_GROUPS[scoreGroup].dims.forEach(d => {
+    w[d] = parseFloat(document.getElementById(SCORE_DIM_INPUT_IDS[d]).value) || 0;
+  });
+  scoreWeightsByGroup[scoreGroup] = w;
+  localStorage.setItem(scoreKey('scoreWeights', scoreGroup), JSON.stringify(w));
   updateScoreWeightSum();
 }
+function scoreWeightSumOf(g) {
+  const w = scoreWeightsByGroup[g];
+  return SCORE_GROUPS[g].dims.reduce((s, d) => s + w[d], 0);
+}
+// 三組同時計算 → 任一組總和 ≠ 100% 就停用計算按鈕，警告列出是哪幾組
 function updateScoreWeightSum() {
-  const sum = scoreWeights.qty + scoreWeights.div + scoreWeights.cdiv + scoreWeights.eff + scoreWeights.att;
+  const sum = scoreWeightSumOf(scoreGroup);
   const ok = Math.abs(sum - 100) < 0.001;
+  const bad = SCORE_GROUP_KEYS.filter(g => Math.abs(scoreWeightSumOf(g) - 100) >= 0.001);
   const sumEl = document.getElementById('scoreWeightSum');
   const warnEl = document.getElementById('scoreWeightWarn');
   const btn = document.getElementById('scoreCalcBtn');
   sumEl.textContent = `目前總和：${sum}%`;
   sumEl.style.color = ok ? '#888' : '#c0392b';
-  warnEl.style.display = ok ? 'none' : '';
-  if (btn) btn.disabled = !ok;
-  return ok;
+  warnEl.textContent = bad.map(g => `${SCORE_GROUPS[g].label} 權重總和 ${scoreWeightSumOf(g)}%`).join('、') + '，每組都需為 100% 才能計算';
+  warnEl.style.display = bad.length ? '' : 'none';
+  if (btn) btn.disabled = bad.length > 0 || scoreComputing;
+  return bad.length === 0;
 }
 function resetScoreWeights() {
-  scoreWeights = { qty:30, div:20, cdiv:25, eff:15, att:10 };
-  localStorage.setItem('scoreWeights', JSON.stringify(scoreWeights));
+  scoreWeightsByGroup[scoreGroup] = { ...SCORE_GROUPS[scoreGroup].defaultWeights };
+  localStorage.setItem(scoreKey('scoreWeights', scoreGroup), JSON.stringify(scoreWeightsByGroup[scoreGroup]));
   renderScoreWeightInputs();
 }
 
-// ── Section 3：難度規則 ──────────────────────────────────────────────────────
+// ── Section 3：難度規則（僅保險桿組）─────────────────────────────────────────
 function renderScoreRules() {
   const tbody = document.getElementById('scoreRuleTbody');
   tbody.innerHTML = '';
@@ -4632,7 +4832,38 @@ function updateScoreRuleType(idx, type) { scoreRules[idx].type = type; saveScore
 function updateScoreRuleField(idx, field, value) { scoreRules[idx][field] = value; saveScoreRules(); }
 function deleteScoreRule(idx) { scoreRules.splice(idx,1); saveScoreRules(); renderScoreRules(); }
 function addScoreRule() { scoreRules.push({ type:'model', model:'', part:'', color:'', score:1 }); saveScoreRules(); renderScoreRules(); }
-function updateScoreFallback(v) { scoreFallbackScore = parseFloat(v) || 0; localStorage.setItem('scoreFallbackScore', String(scoreFallbackScore)); }
+function updateScoreFallback(v) { scoreFallbackScore = parseFloat(v) || 0; localStorage.setItem(scoreKey('scoreFallbackScore', 'bx'), String(scoreFallbackScore)); }
+
+// ── Section 3b：顏色困難度（僅馬自達組；沒列出的顏色 = 0 分）──────────────────
+function renderScoreColorDiff() {
+  const tbody = document.getElementById('scoreColorDiffTbody');
+  tbody.innerHTML = scoreColorDiff.map((c, idx) => `<tr>
+      <td style="text-align:center;">${idx+1}</td>
+      <td><input type="text" value="${escapeHtml(c.color||'')}" placeholder="顏色代號" onchange="updateScoreColorDiff(${idx},'color',this.value)" /></td>
+      <td style="text-align:center;"><input type="number" style="width:56px;" value="${c.score}" onchange="updateScoreColorDiff(${idx},'score',this.value)" /> 分</td>
+      <td style="text-align:center;"><button class="btn btn-secondary" onclick="deleteScoreColorDiff(${idx})">刪除</button></td>
+    </tr>`).join('') + `<tr>
+      <td style="text-align:center;">${scoreColorDiff.length+1}</td>
+      <td style="color:#888;">其他顏色</td>
+      <td style="text-align:center;color:#888;">0 分</td>
+      <td style="text-align:center;color:#bbb;">（固定）</td>
+    </tr>`;
+  document.getElementById('scoreColorDiffBase').value = scoreColorDiffBase;
+}
+function onScoreColorDiffBaseChange(v) {
+  const n = parseFloat(v);
+  scoreColorDiffBase = isNaN(n) ? 50 : Math.max(0, Math.min(100, n));
+  localStorage.setItem(scoreKey('scoreColorDiffBase', 'mz'), String(scoreColorDiffBase));
+  document.getElementById('scoreColorDiffBase').value = scoreColorDiffBase;
+}
+function updateScoreColorDiff(idx, field, value) {
+  if (field === 'color') scoreColorDiff[idx].color = String(value || '').trim().toUpperCase();
+  else scoreColorDiff[idx].score = parseFloat(value) || 0;
+  saveScoreColorDiff();
+  renderScoreColorDiff();
+}
+function deleteScoreColorDiff(idx) { scoreColorDiff.splice(idx,1); saveScoreColorDiff(); renderScoreColorDiff(); }
+function addScoreColorDiff() { scoreColorDiff.push({ color:'', score:5 }); saveScoreColorDiff(); renderScoreColorDiff(); }
 
 // ── 規則比對 / 計分 ──────────────────────────────────────────────────────────
 function scoreRuleMatches(rule, rec) {
@@ -4657,61 +4888,133 @@ function scoreRecordUnitScore(rec) {
   return { score, matched };
 }
 // ── Section 4：計算 ──────────────────────────────────────────────────────────
-function showScoreNoData() {
+function showScoreNoData(msg) {
   scoreResult = null;
   document.getElementById('scoreResultsWrap').style.display = 'none';
-  document.getElementById('scoreNoData').style.display = '';
+  const el = document.getElementById('scoreNoData');
+  el.textContent = msg || '該期間內無有效資料';
+  el.style.display = '';
 }
-
-function computeScoring() {
-  if (!updateScoreWeightSum()) return;
-  const w = { ...scoreWeights };
-  const { start, end } = getScoreRange();
-  if (!start || !end || start > end) { showScoreNoData(); return; }
-
-  const recs = allRecords.filter(r => {
-    const iso = dateToISO(r[0]);
-    return iso >= start && iso <= end;
-  });
-  if (!recs.length) { showScoreNoData(); return; }
-
+function groupScoreRecsByPid(recs) {
   const byPid = {};
   recs.forEach(r => {
     const pid = r[1];
     if (!pid || /^\d{4}[-\/]/.test(pid)) return;
     (byPid[pid] || (byPid[pid] = [])).push(r);
   });
+  return byPid;
+}
 
-  let excludedCount = 0;
+// 重複輸入過濾（僅評分用，不影響品質情報的 min_interval 過濾）：
+// 同工號、同一天，依完整時間戳（r[8] tsMs，精度到秒）排序後逐筆比對「上一筆保留下來的」紀錄，
+// 間隔 < minSec 秒且車型(r[4])＋部件(r[5])＋顏色(r[6]，不分大小寫)完全相同就剔除；沒有時間戳的紀錄一律保留；minSec ≤ 0 不過濾
+function dedupeScoreRecs(recs, minSec) {
+  const removedByPid = {};
+  if (!(minSec > 0)) return { kept: recs.slice(), removedByPid };
+  const sameItem = (a, b) => String(a[4] || '') === String(b[4] || '')
+    && String(a[5] || '') === String(b[5] || '')
+    && String(a[6] || '').toUpperCase() === String(b[6] || '').toUpperCase();
+  const kept = [];
+  const buckets = {};
+  recs.forEach(r => {
+    if (r[8] == null || isNaN(r[8])) { kept.push(r); return; }
+    const k = r[1] + '|' + r[0];
+    (buckets[k] || (buckets[k] = [])).push(r);
+  });
+  Object.values(buckets).forEach(list => {
+    list.sort((a, b) => a[8] - b[8]);
+    let last = null;
+    list.forEach(r => {
+      if (last && r[8] - last[8] < minSec * 1000 && sameItem(r, last)) {
+        removedByPid[r[1]] = (removedByPid[r[1]] || 0) + 1;
+        return;
+      }
+      kept.push(r);
+      last = r;
+    });
+  });
+  return { kept, removedByPid };
+}
+
+// 單組計算：ctx = { start, end, minSec, targets, paint:{kept,removedByPid}, rework:{kept,removedByPid} }（皆為已過濾重複的資料）
+function computeScoreGroup(g, ctx) {
+  const w = { ...scoreWeightsByGroup[g] };
+  const dims = SCORE_GROUPS[g].dims;
+  const { start, end, minSec, targets } = ctx;
+  const src = g === 'rw' ? ctx.rework : ctx.paint;
+  const paintByPid = groupScoreRecsByPid(ctx.paint.kept);
+  const recsByPid = g === 'rw' ? groupScoreRecsByPid(src.kept) : paintByPid;
+  const groupTarget = targets[g];
+  const areaTarget = r => r[2] === 'rw' ? targets.rw : r[2] === 'mz' ? targets.mz : targets.bx;
+  // 換算等效產量：recEqQty × (本組目標 ÷ 該筆所屬區域目標)
+  const convEq = r => recEqQty(r) * groupTarget / areaTarget(r);
+  const effFull = groupTarget / 4, effZero = groupTarget / 12;
+  const colorDiffBase = scoreColorDiffBase;
+
+  const excluded = [];
   const rows = [];
-  Object.keys(byPid).forEach(pid => {
-    const precs = byPid[pid];
-    const totalQty = precs.reduce((s, r) => s + recEqQty(r), 0);
-    if (totalQty < 100) { excludedCount++; return; }
+  Object.keys(recsByPid).sort().forEach(pid => {
+    const assign = resolveScoreGroup(pid, paintByPid[pid] || []);
+    if (assign.excludedReason) { excluded.push({ pid, reason: assign.excludedReason, unassigned: true }); return; }
+    if (assign.group !== g) return; // 屬於其他組，在該組排名
 
-    // 產量分：每筆基礎分數 × 等效隻數 × 難度加權
+    const precs = recsByPid[pid];
+    const dupRemoved = src.removedByPid[pid] || 0;
+    const rawCount = precs.length + dupRemoved;
+    const areaQty = {}; // area → { raw, conv, factor }
+    let totalQty = 0;
+    precs.forEach(r => {
+      const c = convEq(r);
+      totalQty += c;
+      const a = areaQty[r[2]] || (areaQty[r[2]] = { raw:0, conv:0, factor: groupTarget / areaTarget(r) });
+      a.raw += recEqQty(r);
+      a.conv += c;
+    });
+    if (totalQty < 100) {
+      excluded.push({ pid, reason: `等效產量 ${fmtQty(totalQty)} 隻，未達 100 隻${dupRemoved ? `（已剔除重複 ${dupRemoved} 筆）` : ''}` });
+      return;
+    }
+
+    // 產量分：保險桿組 = 每筆難度分 × 換算後等效產量；馬自達／整修組 = 換算後等效產量
     let qtyScoreRaw = 0;
     const qtyDetailMap = {};
-    precs.forEach(r => {
-      const { score, matched } = scoreRecordUnitScore(r);
-      const eq = recEqQty(r);
-      qtyScoreRaw += score * eq;
-      const k = `${r[4]||'—'}|${r[5]||'—'}|${r[6]||'—'}`;
-      if (!qtyDetailMap[k]) qtyDetailMap[k] = { model:r[4]||'—', part:r[5]||'—', color:r[6]||'—', qty:0, unitScore:score, matched };
-      qtyDetailMap[k].qty += eq;
-    });
+    if (g === 'bx') {
+      precs.forEach(r => {
+        const { score, matched } = scoreRecordUnitScore(r);
+        const c = convEq(r);
+        qtyScoreRaw += score * c;
+        const k = `${r[4]||'—'}|${r[5]||'—'}|${r[6]||'—'}`;
+        if (!qtyDetailMap[k]) qtyDetailMap[k] = { model:r[4]||'—', part:r[5]||'—', color:r[6]||'—', qty:0, unitScore:score, matched };
+        qtyDetailMap[k].qty += c;
+      });
+    } else {
+      qtyScoreRaw = totalQty;
+    }
 
-    // 車型多樣性：期間內做過的不重複車型數
-    const modelSet = new Set(precs.map(r => (r[4]||'').trim()).filter(Boolean));
-    const diversityModels = [...modelSet].sort();
+    // 多樣性只算屬於本組區域的紀錄（保險桿組 r[2]='bx'、馬自達組 'mz'、整修組全部）
+    const own = precs.filter(r => r[2] === g);
+    const diversityModels = [...new Set(own.map(r => (r[4]||'').trim()).filter(Boolean))].sort();
     const diversityRaw = diversityModels.length;
-
-    // 顏色多樣性：期間內做過的不重複顏色代號數
-    const colorSet = new Set(precs.map(r => (r[6]||'').trim().toUpperCase()).filter(Boolean));
-    const colorDiversityColors = [...colorSet].sort();
+    const colorDiversityColors = [...new Set(own.map(r => (r[6]||'').trim().toUpperCase()).filter(Boolean))].sort();
     const colorDiversityRaw = colorDiversityColors.length;
 
-    // 效率分（依每日班別自動判定時段數）
+    // 困難色積分（僅馬自達組）：Σ（該色件數 × 困難度分數）
+    let colorDiffRaw = 0;
+    const colorDiffRows = [];
+    if (g === 'mz') {
+      const cnt = {};
+      own.forEach(r => { const c = (r[6]||'').trim().toUpperCase(); if (c) cnt[c] = (cnt[c] || 0) + 1; });
+      scoreColorDiff.forEach(cd => {
+        const color = (cd.color || '').trim().toUpperCase();
+        if (!color || colorDiffRows.some(x => x.color === color)) return; // 重複代號取第一筆
+        const count = cnt[color] || 0;
+        const score = Number(cd.score) || 0;
+        colorDiffRows.push({ color, count, score, subtotal: count * score });
+        colorDiffRaw += count * score;
+      });
+    }
+
+    // 效率分（依每日班別自動判定時段數）：滿分線 = 目標÷4、零分線 = 目標÷12
     const dateSet = [...new Set(precs.map(r => r[0]))];
     let totalSegCount = 0, otDays = 0;
     dateSet.forEach(dt => {
@@ -4722,42 +5025,87 @@ function computeScoring() {
       totalSegCount += SHIFT_TYPES[shiftKey].segCount;
     });
     const perSeg = totalSegCount > 0 ? totalQty / totalSegCount : 0;
-    const effScoreRaw = Math.max(0, Math.min(100, (perSeg - 4) / (12 - 4) * 100));
+    const effScoreRaw = Math.max(0, Math.min(100, (perSeg - effZero) / (effFull - effZero) * 100));
 
     // 出勤分
     const attendDays = dateSet.length;
     const attScoreRaw = attendDays <= 22 ? (attendDays / 22 * 80) : Math.min(100, 80 + (attendDays - 22) * 5);
 
     rows.push({
-      pid, totalQty, qtyScoreRaw, qtyDetailRows: Object.values(qtyDetailMap),
+      pid, groupNote: assign.note, dupRemoved, rawCount,
+      totalQty, areaQty, qtyScoreRaw, qtyDetailRows: Object.values(qtyDetailMap),
       diversityModels, diversityRaw,
       colorDiversityColors, colorDiversityRaw,
+      colorDiffRaw, colorDiffRows,
       totalSegCount, perSeg, effScoreRaw,
       attendDays, otDays, attScoreRaw,
     });
   });
 
-  if (!rows.length) { showScoreNoData(); return; }
-
   const maxQty = Math.max(0, ...rows.map(r => r.qtyScoreRaw));
   const maxDiv = Math.max(0, ...rows.map(r => r.diversityRaw));
   const maxColorDiv = Math.max(0, ...rows.map(r => r.colorDiversityRaw));
+  const maxColorDiff = Math.max(0, ...rows.map(r => r.colorDiffRaw));
   rows.forEach(r => {
     r.qty100 = maxQty > 0 ? r.qtyScoreRaw / maxQty * 100 : 0;
     r.div100 = maxDiv > 0 ? r.diversityRaw / maxDiv * 100 : 0;
     r.colorDiv100 = maxColorDiv > 0 ? r.colorDiversityRaw / maxColorDiv * 100 : 0;
+    // 顏色困難度保底制：保底分 + (100 − 保底分) × (本人積分 ÷ 組內最高積分)；組內最高為 0 → 全員保底分
+    r.colorDiff100 = colorDiffBase + (100 - colorDiffBase) * (maxColorDiff > 0 ? r.colorDiffRaw / maxColorDiff : 0);
     r.eff100 = r.effScoreRaw;
     r.att100 = r.attScoreRaw;
-    r.weighted = r.qty100*w.qty/100 + r.div100*w.div/100 + r.colorDiv100*w.cdiv/100 + r.eff100*w.eff/100 + r.att100*w.att/100;
+    r.weighted = dims.reduce((s, d) => s + r[SCORE_DIM_VALUE_KEYS[d]] * w[d] / 100, 0);
   });
   rows.sort((a,b) => b.weighted - a.weighted);
 
-  scoreResult = { start, end, rows, excludedCount, weights: w, maxQty, maxDiv, maxColorDiv };
-  scoreSelectedPid = null;
-  renderScoreResults();
+  return {
+    group: g, start, end, minSec, rows, excluded, weights: w, targets, groupTarget, effFull, effZero,
+    maxQty, maxDiv, maxColorDiv, maxColorDiff, colorDiffBase,
+  };
 }
 
-// ── Section 5：結果總覽 ──────────────────────────────────────────────────────
+// 一次算完三組（保險桿 → 馬自達 → 整修），各組用自己的權重與規則；整修資料讀取失敗只影響整修區塊
+async function computeScoring() {
+  if (scoreComputing) return;
+  if (!updateScoreWeightSum()) return;
+  const { start, end } = getScoreRange();
+  if (!start || !end || start > end) { showScoreNoData(); return; }
+  const inRange = r => { const iso = dateToISO(r[0]); return iso >= start && iso <= end; };
+
+  const btn = document.getElementById('scoreCalcBtn');
+  const origText = btn.textContent;
+  scoreComputing = true;
+  btn.disabled = true;
+  btn.textContent = '⏳ 計算中…';
+  try {
+    const minSec = getMinIntervalSec();
+    const targets = getScoreTargets();
+    const ctx = { start, end, minSec, targets, paint: dedupeScoreRecs(allRecords.filter(inRange), minSec), rework: null };
+    const result = {};
+    result.bx = computeScoreGroup('bx', ctx);
+    result.mz = computeScoreGroup('mz', ctx);
+    try {
+      const rw = await loadScoreReworkRecords();
+      ctx.rework = dedupeScoreRecs(filterActiveRecords(rw).filter(inRange), minSec);
+      result.rw = computeScoreGroup('rw', ctx);
+    } catch(e) {
+      console.error('整修資料讀取失敗', e);
+      result.rw = {
+        group: 'rw', start, end, minSec, targets, groupTarget: targets.rw, rows: [], excluded: [],
+        error: '❌ 整修資料讀取失敗，請確認「整修階段」分頁存在後再試一次',
+      };
+    }
+    scoreResult = result;
+    scoreOpenKeys.clear();
+    renderScoreResults();
+  } finally {
+    scoreComputing = false;
+    btn.textContent = origText;
+    updateScoreWeightSum();
+  }
+}
+
+// ── Section 5：結果（三組各一個區塊）──────────────────────────────────────────
 function scoreBarCell(labelHtml, pct) {
   const p = Math.max(0, Math.min(100, pct));
   return `<td style="padding:8px 10px;min-width:110px;">
@@ -4765,116 +5113,218 @@ function scoreBarCell(labelHtml, pct) {
     <div class="score-bar-track"><div class="score-bar-fill" style="width:${p}%;"></div></div>
   </td>`;
 }
-const SCORE_RESULT_COLSPAN = 8; // 排名/工號/產量分/車型多樣性/顏色多樣性/效率分/出勤分/加權總分
+// 結果表格欄位：排名 / 工號 / 各評分維度 / 加權總分
+function scoreResultColspan(g) { return SCORE_GROUPS[g].dims.length + 3; }
+function scoreDimCellLabel(d, r, g) {
+  switch (d) {
+    case 'qty':  return g === 'bx' ? `${r.qtyScoreRaw.toFixed(1)}分` : `${fmtQty(r.totalQty)}隻`;
+    case 'div':  return `${r.diversityRaw}種`;
+    case 'cdiv': return `${r.colorDiversityRaw}種`;
+    case 'cdif': return `困難色積分 ${r.colorDiffRaw} 分`;
+    case 'eff':  return `${r.perSeg.toFixed(1)}隻/段`;
+    case 'att':  return `${r.attendDays}天`;
+  }
+  return '';
+}
+function isScoreDupHeavy(r) { return r.dupRemoved > 0 && r.dupRemoved >= r.rawCount * 0.2; }
+function scoreDupBadgeHtml(r) {
+  if (!r.dupRemoved) return '';
+  return `<div style="font-size:11px;font-weight:400;color:${isScoreDupHeavy(r) ? '#d35400' : '#999'};">已剔除重複 ${r.dupRemoved} 筆</div>`;
+}
+function scoreOpenKey(g, pid) { return `${g}:${pid}`; }
+function isScoreSectionCollapsed(g) { return localStorage.getItem('scoreSectionCollapsed_' + g) === '1'; }
+function toggleScoreSection(g) {
+  localStorage.setItem('scoreSectionCollapsed_' + g, isScoreSectionCollapsed(g) ? '0' : '1');
+  renderScoreResults();
+}
+
+function scoreSectionTableHtml(g, res) {
+  const dims = SCORE_GROUPS[g].dims;
+  const colspan = scoreResultColspan(g);
+  const th = (txt, align) => `<th style="padding:8px 10px;text-align:${align};">${txt}</th>`;
+  const bodyHtml = res.rows.map((r, i) => {
+    const rank = i + 1;
+    const rowCls = rank <= 2 ? 'score-row-gold' : rank <= 5 ? 'score-row-silver' : '';
+    const isOpen = scoreOpenKeys.has(scoreOpenKey(g, r.pid));
+    let html = `<tr class="${['score-result-row', rowCls].filter(Boolean).join(' ')}" data-pid="${escapeHtml(r.pid)}" onclick="toggleScoreDetail('${g}', this.dataset.pid)">
+      <td style="padding:8px 10px;text-align:center;font-weight:700;"><span class="score-expand-icon">${isOpen?'▼':'▶'}</span>${rank}</td>
+      <td style="padding:8px 10px;font-weight:600;">${formatWorkerId(r.pid)}${scoreDupBadgeHtml(r)}</td>
+      ${dims.map(d => scoreBarCell(scoreDimCellLabel(d, r, g), r[SCORE_DIM_VALUE_KEYS[d]])).join('')}
+      <td style="padding:8px 10px;text-align:right;font-size:20px;font-weight:800;color:#185fa5;">${r.weighted.toFixed(1)}</td>
+    </tr>`;
+    if (isOpen) {
+      html += `<tr class="score-detail-row"><td colspan="${colspan}">
+        <div style="padding:1rem 1.25rem;background:#fafbfc;border-top:2px solid #185fa5;border-bottom:2px solid #185fa5;">
+          ${scoreDetailInnerHtml(r, res)}
+        </div>
+      </td></tr>`;
+    }
+    return html;
+  }).join('');
+  return `<div style="overflow-x:auto;">
+      <table class="score-result-table" style="width:100%;border-collapse:collapse;">
+        <thead><tr style="border-bottom:1px solid #ddd;color:#888;font-size:13px;font-weight:700;">
+          ${th('排名','center')}${th('工號','left')}${dims.map(d => th(SCORE_DIM_LABELS[d],'left')).join('')}${th('加權總分','right')}
+        </tr></thead>
+        <tbody>${bodyHtml}</tbody>
+      </table>
+    </div>
+    <div style="font-size:11px;color:#aaa;margin-top:6px;">點擊列可展開／收合該作業員的完整計算明細</div>`;
+}
+function scoreSectionHtml(g, res) {
+  const collapsed = isScoreSectionCollapsed(g);
+  const fallback = g === 'rw' && res.targets.rwIsFallback ? '<span style="color:#c0392b;">（暫用目標）</span>' : '';
+  const countTxt = res.error ? '' : `　共 ${res.rows.length} 人`;
+  const header = `<div onclick="toggleScoreSection('${g}')" title="點擊收合／展開" style="cursor:pointer;user-select:none;font-size:18px;font-weight:700;">
+      <span class="score-expand-icon">${collapsed ? '▶' : '▼'}</span>📋 ${SCORE_GROUPS[g].label}　目標 ${res.groupTarget} 件／日${countTxt}${fallback}
+    </div>`;
+  let body = '';
+  if (!collapsed) {
+    if (res.error) body = `<div style="padding:1.5rem;text-align:center;color:#c0392b;font-size:13px;">${escapeHtml(res.error)}</div>`;
+    else if (!res.rows.length) body = `<div style="padding:1.5rem;text-align:center;color:#aaa;font-size:13px;">此期間無資料</div>`;
+    else body = scoreSectionTableHtml(g, res);
+  }
+  return `<div class="person-card" style="margin-bottom:1rem;">${header}${body ? `<div style="margin-top:0.75rem;">${body}</div>` : ''}</div>`;
+}
+// 排除名單：三組合併，依組別分段；員工表無法歸組的工號另列一段（補漆兩組共用同一份資料，只列一次）
+function scoreExcludedHtml(result) {
+  const segs = [];
+  const unassigned = new Map();
+  SCORE_GROUP_KEYS.forEach(g => {
+    const list = [];
+    (result[g].excluded || []).forEach(e => {
+      if (e.unassigned) { if (!unassigned.has(e.pid)) unassigned.set(e.pid, e.reason); }
+      else list.push(e);
+    });
+    if (list.length) segs.push({ label: SCORE_GROUPS[g].label, list });
+  });
+  if (unassigned.size) segs.push({ label: '無法歸組', list: [...unassigned].map(([pid, reason]) => ({ pid, reason })) });
+  if (!segs.length) return '';
+  const total = segs.reduce((s, x) => s + x.list.length, 0);
+  return `<div class="person-card" style="margin-bottom:1rem;font-size:12px;color:#aaa;">
+    <div style="font-weight:700;color:#888;margin-bottom:6px;">未列入排名（${total} 人）${tfDiscountEnabled ? '　<span style="font-weight:400;">產量為等效隻數，TF/PF 已折算</span>' : ''}</div>
+    ${segs.map(s => `<div style="margin-bottom:6px;">
+      <div style="font-weight:700;color:#888;">【${escapeHtml(s.label)}】${s.list.length} 人</div>
+      ${s.list.map(e => `<div>・${formatWorkerId(e.pid)}：${escapeHtml(e.reason)}</div>`).join('')}
+    </div>`).join('')}
+  </div>`;
+}
 function renderScoreResults() {
   const wrap = document.getElementById('scoreResultsWrap');
   const noData = document.getElementById('scoreNoData');
-  if (!scoreResult || !scoreResult.rows.length) {
+  if (!scoreResult) {
     wrap.style.display = 'none'; noData.style.display = ''; return;
   }
   noData.style.display = 'none';
   wrap.style.display = '';
-  const tbody = document.getElementById('scoreResultTbody');
-  tbody.innerHTML = '';
-  scoreResult.rows.forEach((r, i) => {
-    const rank = i + 1;
-    const rowCls = rank <= 2 ? 'score-row-gold' : rank <= 5 ? 'score-row-silver' : '';
-    const isOpen = scoreSelectedPid === r.pid;
-    const tr = document.createElement('tr');
-    tr.className = ['score-result-row', rowCls].filter(Boolean).join(' ');
-    tr.onclick = () => toggleScoreDetail(r.pid);
-    tr.innerHTML = `
-      <td style="padding:8px 10px;text-align:center;font-weight:700;"><span class="score-expand-icon">${isOpen?'▼':'▶'}</span>${rank}</td>
-      <td style="padding:8px 10px;font-weight:600;">${formatWorkerId(r.pid)}</td>
-      ${scoreBarCell(`${r.qtyScoreRaw.toFixed(1)}分`, r.qty100)}
-      ${scoreBarCell(`${r.diversityRaw}種`, r.div100)}
-      ${scoreBarCell(`${r.colorDiversityRaw}種`, r.colorDiv100)}
-      ${scoreBarCell(`${r.perSeg.toFixed(1)}隻/段`, r.eff100)}
-      ${scoreBarCell(`${r.attendDays}天`, r.att100)}
-      <td style="padding:8px 10px;text-align:right;font-size:20px;font-weight:800;color:#185fa5;">${r.weighted.toFixed(1)}</td>`;
-    tbody.appendChild(tr);
-
-    if (isOpen) {
-      const dtr = document.createElement('tr');
-      dtr.className = 'score-detail-row';
-      dtr.innerHTML = `<td colspan="${SCORE_RESULT_COLSPAN}">
-        <div style="padding:1rem 1.25rem;background:#fafbfc;border-top:2px solid #185fa5;border-bottom:2px solid #185fa5;">
-          ${scoreDetailInnerHtml(r, scoreResult)}
-        </div>
-      </td>`;
-      tbody.appendChild(dtr);
-    }
-  });
-  document.getElementById('scoreExcludedNote').textContent =
-    scoreResult.excludedCount > 0 ? `共 ${scoreResult.excludedCount} 人未列入評選（累計產量不足 100 隻${tfDiscountEnabled ? '，等效隻數，TF/PF 已折算' : ''}）` : '';
+  document.getElementById('scoreSections').innerHTML = SCORE_GROUP_KEYS.map(g => scoreSectionHtml(g, scoreResult[g])).join('');
+  document.getElementById('scoreExcludedNote').innerHTML = scoreExcludedHtml(scoreResult);
 }
 
 // ── Section 6：計算明細 ──────────────────────────────────────────────────────
 function scoreDetailInnerHtml(row, result) {
   const w = result.weights;
-  const detailRows = row.qtyDetailRows.slice().sort((a,b) => b.qty - a.qty);
-  const qtyRowsHtml = detailRows.map(d => {
-    const overrideNote = d.matched.length > 1 ? `<span style="color:#e67e22;"> （${d.matched[0].score} 分覆蓋 ${d.matched[1].score} 分）</span>` : '';
-    return `<tr>
-      <td style="padding:5px 8px;">${escapeHtml(d.model)}</td>
-      <td style="padding:5px 8px;">${escapeHtml(d.part)}</td>
-      <td style="padding:5px 8px;">${escapeHtml(d.color)}</td>
-      <td style="padding:5px 8px;text-align:right;">${fmtQty(d.qty)}</td>
-      <td style="padding:5px 8px;text-align:right;">${d.unitScore}</td>
-      <td style="padding:5px 8px;text-align:right;font-weight:600;">${(d.qty*d.unitScore).toFixed(1)}${overrideNote}</td>
-    </tr>`;
+  const g = result.group;
+  const dims = SCORE_GROUPS[g].dims;
+  const T = result.groupTarget;
+  const sec = (title, body) => `<div style="margin-bottom:1rem;"><div style="font-weight:700;margin-bottom:4px;color:#185fa5;">${title}</div>${body}</div>`;
+  const line = (html, extra) => `<div style="font-size:13px;${extra||''}">${html}</div>`;
+  const tblHead = cols => `<thead><tr style="color:#888;border-bottom:1px solid #ddd;text-align:left;">${cols.map(([t, right]) => `<th style="padding:5px 8px;${right?'text-align:right;':''}">${t}</th>`).join('')}</tr></thead>`;
+  const td = (v, extra) => `<td style="padding:5px 8px;${extra||''}">${v}</td>`;
+
+  // 重複輸入過濾
+  const dupHtml = `<div style="background:#fff8ef;border:1px solid #f0c27b;border-radius:8px;padding:0.5rem 0.75rem;margin-bottom:0.75rem;font-size:13px;">
+    ${result.minSec > 0
+      ? `重複輸入過濾：原始 ${row.rawCount} 筆，剔除 <b style="color:${isScoreDupHeavy(row) ? '#d35400' : 'inherit'};">${row.dupRemoved}</b> 筆，採計 ${row.rawCount - row.dupRemoved} 筆
+         <div style="font-size:12px;color:#888;margin-top:2px;">規則：同工號、同一天，依時間戳（精度到秒）排序後與上一筆保留的紀錄比對，間隔 &lt; ${result.minSec} 秒（min_interval）且車型＋部件＋顏色完全相同（顏色不分大小寫）者剔除；三者任一不同即保留，無時間戳的紀錄一律保留。產量、效率、出勤、100 隻門檻皆以剔除後資料計算。</div>`
+      : `重複輸入過濾：min_interval 設定為 ${result.minSec} 秒（≤ 0），本次未過濾，原始 ${row.rawCount} 筆全數採計`}
+  </div>`;
+
+  // 換算等效產量
+  const areaRowsHtml = ['bx','mz','rw'].filter(a => row.areaQty[a]).map(a => {
+    const q = row.areaQty[a];
+    const aT = a === 'rw' ? result.targets.rw : result.targets[a];
+    return `<tr>${td(SCORE_AREA_LABELS[a])}${td(fmtQty(q.raw),'text-align:right;')}${td(`${T} ÷ ${aT} = ${q.factor.toFixed(3)}`,'text-align:right;')}${td(fmtQty(q.conv),'text-align:right;font-weight:600;')}</tr>`;
   }).join('');
+  const convHtml = sec(`等效產量換算（本組目標 ${T} 隻/日${g==='rw' && result.targets.rwIsFallback ? '<span style="color:#c0392b;">，暫用目標</span>' : ''}）`,
+    `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
+      ${tblHead([['區域'],['等效隻數',1],['換算係數（本組目標 ÷ 區域目標）',1],['換算後隻數',1]])}
+      <tbody>${areaRowsHtml}</tbody></table></div>`
+    + line(`換算後總產量 = <b>${fmtQty(row.totalQty)}</b> 隻`, 'margin-top:6px;'));
+
+  // 產量分
+  let qtyHtml;
+  if (g === 'bx') {
+    const qtyRowsHtml = row.qtyDetailRows.slice().sort((a,b) => b.qty - a.qty).map(d => {
+      const overrideNote = d.matched.length > 1 ? `<span style="color:#e67e22;"> （${d.matched[0].score} 分覆蓋 ${d.matched[1].score} 分）</span>` : '';
+      return `<tr>${td(escapeHtml(d.model))}${td(escapeHtml(d.part))}${td(escapeHtml(d.color))}${td(fmtQty(d.qty),'text-align:right;')}${td(d.unitScore,'text-align:right;')}${td((d.qty*d.unitScore).toFixed(1)+overrideNote,'text-align:right;font-weight:600;')}</tr>`;
+    }).join('');
+    qtyHtml = sec('產量分計算',
+      `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
+        ${tblHead([['車型'],['部件'],['顏色'],['隻數（換算後）',1],['每隻分數',1],['小計',1]])}
+        <tbody>${qtyRowsHtml}</tbody></table></div>`
+      + line(`總產量分 = <b>${row.qtyScoreRaw.toFixed(1)}</b> 分　映射 100 分制：該人 ${row.qtyScoreRaw.toFixed(1)} / 組內最高 ${result.maxQty.toFixed(1)} × 100 = <b>${row.qty100.toFixed(1)}</b> 分`, 'margin-top:6px;'));
+  } else {
+    qtyHtml = sec('產量分計算',
+      line(`產量分直接使用換算後等效產量（不套難度規則）：<b>${fmtQty(row.totalQty)}</b> 隻`)
+      + line(`映射 100 分制：該人 ${fmtQty(row.totalQty)} / 組內最高 ${fmtQty(result.maxQty)} × 100 = <b>${row.qty100.toFixed(1)}</b> 分`, 'margin-top:2px;'));
+  }
+
+  const ownLabel = SCORE_AREA_LABELS[g];
+  const divHtml = sec('車型多樣性計算',
+    line(`做過的車型（僅計${ownLabel}紀錄）：${row.diversityModels.length ? row.diversityModels.map(m=>escapeHtml(m)).join('、') : '（無）'}`)
+    + line(`車型數 = <b>${row.diversityRaw}</b> 種`, 'margin-top:2px;')
+    + line(`映射 100 分制：該人 ${row.diversityRaw} / 組內最高 ${result.maxDiv} × 100 = <b>${row.div100.toFixed(1)}</b> 分`, 'margin-top:2px;'));
+
+  const cdivHtml = sec('顏色多樣性計算',
+    line(`做過的顏色（僅計${ownLabel}紀錄）：${row.colorDiversityColors.length ? row.colorDiversityColors.map(c=>escapeHtml(c)).join('、') : '（無）'}`)
+    + line(`顏色數 = <b>${row.colorDiversityRaw}</b> 種`, 'margin-top:2px;')
+    + line(`映射 100 分制：該人 ${row.colorDiversityRaw} / 組內最高 ${result.maxColorDiv} × 100 = <b>${row.colorDiv100.toFixed(1)}</b> 分`, 'margin-top:2px;'));
+
+  const base = result.colorDiffBase;
+  const cdifRowsHtml = row.colorDiffRows.map(c =>
+    `<tr>${td(escapeHtml(c.color))}${td(c.count,'text-align:right;')}${td(c.score,'text-align:right;')}${td(c.subtotal,'text-align:right;font-weight:600;')}</tr>`).join('');
+  const cdifHtml = sec('顏色困難度計算',
+    `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
+      ${tblHead([['困難色'],['件數（馬自達紀錄）',1],['困難度分數',1],['小計',1]])}
+      <tbody>${cdifRowsHtml || `<tr>${td('（未設定困難色）','color:#aaa;')}</tr>`}</tbody></table></div>`
+    + line(`困難色積分 = Σ 小計 = <b>${row.colorDiffRaw}</b> 分（未列出的顏色 0 分）`, 'margin-top:6px;')
+    + line(`保底分 = <b>${base}</b> 分（只做主力色的人也有這個分數）`, 'margin-top:2px;')
+    + line(result.maxColorDiff > 0
+        ? `顏色困難度分 = 保底分 + (100 − 保底分) × (本人困難色積分 ÷ 組內最高困難色積分) = ${base} + (100 − ${base}) × (${row.colorDiffRaw} ÷ ${result.maxColorDiff}) = <b>${row.colorDiff100.toFixed(1)}</b> 分`
+        : `組內最高困難色積分為 0，全員拿保底分 = <b>${row.colorDiff100.toFixed(1)}</b> 分`, 'margin-top:2px;'));
+
+  const effHtml = sec('效率分計算',
+    line(`總產量（換算後） ${fmtQty(row.totalQty)} 隻 ÷ 出勤時段數 ${row.totalSegCount} 段 = 每時段 <b>${row.perSeg.toFixed(2)}</b> 隻`)
+    + line(`映射：每時段 ${result.effFull.toFixed(2)} 隻（目標 ${T} ÷ 4）→ 100 分、每時段 ${result.effZero.toFixed(2)} 隻（目標 ${T} ÷ 12）→ 0 分（線性）`, 'margin-top:4px;color:#888;')
+    + line(`效率分 = <b>${row.eff100.toFixed(1)}</b> 分`, 'margin-top:4px;'));
+
+  const attHtml = sec('出勤分計算',
+    line(`出勤天數 ${row.attendDays} 天（其中加班 ${row.otDays} 天）`)
+    + line('計算方式：22 天以下 = 天數/22×80 分；22 天以上 = 80+(超過天數×5 分)，最高 100 分', 'margin-top:4px;color:#888;')
+    + line(`出勤分 = <b>${row.att100.toFixed(1)}</b> 分`, 'margin-top:4px;'));
+
+  const dimHtml = { qty: qtyHtml, div: divHtml, cdiv: cdivHtml, cdif: cdifHtml, eff: effHtml, att: attHtml };
+  const formula = dims.map(d => `${SCORE_DIM_LABELS[d].replace(/分$/, '')} ${row[SCORE_DIM_VALUE_KEYS[d]].toFixed(1)}×${w[d]}%`).join(' + ');
 
   return `
-  <div style="font-size:16px;font-weight:700;margin-bottom:0.5rem;">工號 ${formatWorkerId(row.pid)} 計算明細</div>
-  <div style="font-size:12px;color:#888;margin-bottom:1rem;">期間：${result.start.replace(/-/g,'/')} ～ ${result.end.replace(/-/g,'/')}　出勤天數：${row.attendDays} 天${tfDiscountEnabled ? '　<span style="color:#e67e22;">（等效隻數，TF/PF 已折算）</span>' : ''}</div>
-
-  <div style="margin-bottom:1rem;">
-    <div style="font-weight:700;margin-bottom:4px;color:#185fa5;">產量分計算</div>
-    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
-      <thead><tr style="color:#888;border-bottom:1px solid #ddd;text-align:left;">
-        <th style="padding:5px 8px;">車型</th><th style="padding:5px 8px;">部件</th><th style="padding:5px 8px;">顏色</th>
-        <th style="padding:5px 8px;text-align:right;">隻數</th><th style="padding:5px 8px;text-align:right;">每隻分數</th><th style="padding:5px 8px;text-align:right;">小計</th>
-      </tr></thead><tbody>${qtyRowsHtml}</tbody></table></div>
-    <div style="font-size:13px;margin-top:6px;">總產量分 = <b>${row.qtyScoreRaw.toFixed(1)}</b> 分　映射 100 分制：全體最高 ${result.maxQty.toFixed(1)} / 該人 ${row.qtyScoreRaw.toFixed(1)} × 100 = <b>${row.qty100.toFixed(1)}</b> 分</div>
-  </div>
-
-  <div style="font-size:12px;color:#aaa;margin-bottom:1rem;">總產量（等效隻數）：${fmtQty(row.totalQty)} 隻${tfDiscountEnabled ? '（TF/PF 已折算為等效隻數）' : ''}</div>
-
-  <div style="margin-bottom:1rem;">
-    <div style="font-weight:700;margin-bottom:4px;color:#185fa5;">車型多樣性計算</div>
-    <div style="font-size:13px;">做過的車型：${row.diversityModels.length ? row.diversityModels.map(m=>escapeHtml(m)).join('、') : '（無）'}</div>
-    <div style="font-size:13px;margin-top:2px;">車型數 = <b>${row.diversityRaw}</b> 種</div>
-    <div style="font-size:13px;margin-top:2px;">映射 100 分制：該人 ${row.diversityRaw} / 全體最高 ${result.maxDiv} × 100 = <b>${row.div100.toFixed(1)}</b> 分</div>
-  </div>
-
-  <div style="margin-bottom:1rem;">
-    <div style="font-weight:700;margin-bottom:4px;color:#185fa5;">顏色多樣性計算</div>
-    <div style="font-size:13px;">做過的顏色：${row.colorDiversityColors.length ? row.colorDiversityColors.map(c=>escapeHtml(c)).join('、') : '（無）'}</div>
-    <div style="font-size:13px;margin-top:2px;">顏色數 = <b>${row.colorDiversityRaw}</b> 種</div>
-    <div style="font-size:13px;margin-top:2px;">映射 100 分制：該人 ${row.colorDiversityRaw} / 全體最高 ${result.maxColorDiv} × 100 = <b>${row.colorDiv100.toFixed(1)}</b> 分</div>
-  </div>
-
-  <div style="margin-bottom:1rem;">
-    <div style="font-weight:700;margin-bottom:4px;color:#185fa5;">效率分計算</div>
-    <div style="font-size:13px;">總產量（等效隻數） ${fmtQty(row.totalQty)} 隻 ÷ 出勤時段數 ${row.totalSegCount} 段 = 每時段 <b>${row.perSeg.toFixed(2)}</b> 隻</div>
-    <div style="font-size:13px;margin-top:4px;color:#888;">映射：每時段 12 隻 → 100 分、每時段 4 隻 → 0 分（線性）</div>
-    <div style="font-size:13px;margin-top:4px;">效率分 = <b>${row.eff100.toFixed(1)}</b> 分</div>
-  </div>
-
-  <div style="margin-bottom:1rem;">
-    <div style="font-weight:700;margin-bottom:4px;color:#185fa5;">出勤分計算</div>
-    <div style="font-size:13px;">出勤天數 ${row.attendDays} 天（其中加班 ${row.otDays} 天）</div>
-    <div style="font-size:13px;margin-top:4px;color:#888;">計算方式：22 天以下 = 天數/22×80 分；22 天以上 = 80+(超過天數×5 分)，最高 100 分</div>
-    <div style="font-size:13px;margin-top:4px;">出勤分 = <b>${row.att100.toFixed(1)}</b> 分</div>
-  </div>
-
+  ${dupHtml}
+  <div style="font-size:16px;font-weight:700;margin-bottom:0.5rem;">工號 ${formatWorkerId(row.pid)} 計算明細（${SCORE_GROUPS[g].label}）</div>
+  <div style="font-size:12px;color:#888;margin-bottom:1rem;">期間：${result.start.replace(/-/g,'/')} ～ ${result.end.replace(/-/g,'/')}　出勤天數：${row.attendDays} 天${tfDiscountEnabled ? '　<span style="color:#e67e22;">（等效隻數，TF/PF 已折算）</span>' : ''}${row.groupNote ? `<br>${escapeHtml(row.groupNote)}` : ''}</div>
+  ${convHtml}
+  ${dims.map(d => dimHtml[d]).join('')}
   <div style="background:#f5f5f3;border-radius:8px;padding:0.75rem 1rem;font-size:14px;font-weight:700;">
-    加權總分 = 產量 ${row.qty100.toFixed(1)}×${w.qty}% + 車型多樣性 ${row.div100.toFixed(1)}×${w.div}% + 顏色多樣性 ${row.colorDiv100.toFixed(1)}×${w.cdiv}% + 效率 ${row.eff100.toFixed(1)}×${w.eff}% + 出勤 ${row.att100.toFixed(1)}×${w.att}% = <span style="color:#185fa5;font-size:18px;">${row.weighted.toFixed(1)}</span> 分
+    加權總分 = ${formula} = <span style="color:#185fa5;font-size:18px;">${row.weighted.toFixed(1)}</span> 分
   </div>`;
 }
-function toggleScoreDetail(pid) {
-  scoreSelectedPid = (scoreSelectedPid === pid) ? null : pid;
+// 展開狀態 key =「組別:工號」，各區塊各自只展開一列，不同組的同一工號互不干擾
+function toggleScoreDetail(g, pid) {
+  const k = scoreOpenKey(g, pid);
+  if (scoreOpenKeys.has(k)) scoreOpenKeys.delete(k);
+  else {
+    [...scoreOpenKeys].forEach(x => { if (x.startsWith(g + ':')) scoreOpenKeys.delete(x); });
+    scoreOpenKeys.add(k);
+  }
   renderScoreResults();
 }
 
