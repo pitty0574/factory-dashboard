@@ -829,18 +829,19 @@
     <div class="person-card" style="margin-bottom:1rem;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:0.75rem;">
         <div style="font-size:18px;font-weight:700;">⚖️ 權重設定（總和必須為 100%）</div>
-        <div id="scoreWeightSum" style="font-size:12px;color:#888;">目前總和：100%</div>
+        <div style="display:flex;gap:10px;align-items:center;font-size:12px;"><span id="scoreWeightSource"></span><div id="scoreWeightSum" style="font-size:12px;color:#888;">目前總和：100%</div></div>
       </div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;">
-        <div class="score-weight-field" id="wQtyField"><label>產量分</label><div class="score-weight-input-wrap"><input type="number" id="wQty" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field" id="wDivField"><label>車型多樣性</label><div class="score-weight-input-wrap"><input type="number" id="wDiv" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field" id="wCDivField"><label>顏色多樣性</label><div class="score-weight-input-wrap"><input type="number" id="wCDiv" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field" id="wCDifField"><label>顏色困難度</label><div class="score-weight-input-wrap"><input type="number" id="wCDif" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field" id="wEffField"><label>效率分</label><div class="score-weight-input-wrap"><input type="number" id="wEff" onchange="onScoreWeightChange()" />%</div></div>
-        <div class="score-weight-field" id="wAttField"><label>出勤分</label><div class="score-weight-input-wrap"><input type="number" id="wAtt" onchange="onScoreWeightChange()" />%</div></div>
-        <button class="btn btn-secondary" onclick="resetScoreWeights()">🔄 恢復預設</button>
+        <div class="score-weight-field" id="wQtyField"><label>產量分 <span class="lock-icon" id="lock-wQty" title="需要管理者登入才能修改">🔒</span></label><div class="score-weight-input-wrap"><input type="number" id="wQty" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wDivField"><label>車型多樣性 <span class="lock-icon" id="lock-wDiv" title="需要管理者登入才能修改">🔒</span></label><div class="score-weight-input-wrap"><input type="number" id="wDiv" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wCDivField"><label>顏色多樣性 <span class="lock-icon" id="lock-wCDiv" title="需要管理者登入才能修改">🔒</span></label><div class="score-weight-input-wrap"><input type="number" id="wCDiv" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wCDifField"><label>顏色困難度 <span class="lock-icon" id="lock-wCDif" title="需要管理者登入才能修改">🔒</span></label><div class="score-weight-input-wrap"><input type="number" id="wCDif" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wEffField"><label>效率分 <span class="lock-icon" id="lock-wEff" title="需要管理者登入才能修改">🔒</span></label><div class="score-weight-input-wrap"><input type="number" id="wEff" onchange="onScoreWeightChange()" />%</div></div>
+        <div class="score-weight-field" id="wAttField"><label>出勤分 <span class="lock-icon" id="lock-wAtt" title="需要管理者登入才能修改">🔒</span></label><div class="score-weight-input-wrap"><input type="number" id="wAtt" onchange="onScoreWeightChange()" />%</div></div>
+        <button class="btn btn-secondary" id="scoreWeightResetBtn" onclick="resetScoreWeights()">🔄 恢復預設</button> <span class="lock-icon" id="lock-scoreWeightResetBtn" title="需要管理者登入才能修改">🔒</span>
       </div>
       <div id="scoreWeightWarn" style="display:none;color:#c0392b;font-size:12px;margin-top:8px;">權重總和需為 100%</div>
+      <div class="score-admin-tip" style="display:none;color:#b7791f;font-size:12px;margin-top:8px;">⚠️ 此處修改僅供暫時試算（存在本機），正式值請改 Google Sheet 系統設定（score_w_bx／score_w_mz／score_w_rw）</div>
     </div>
 
     <!-- Section 3：難度規則設定（僅保險桿組）-->
@@ -878,9 +879,11 @@
       </div>
       <button class="btn btn-secondary" style="margin-top:10px;" onclick="addScoreColorDiff()">+ 新增顏色</button>
       <div style="margin-top:12px;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        保底分：<input type="number" id="scoreColorDiffBase" min="0" max="100" style="width:64px;" onchange="onScoreColorDiffBaseChange(this.value)" /> 分
+        保底分：<input type="number" id="scoreColorDiffBase" min="0" max="100" style="width:64px;" onchange="onScoreColorDiffBaseChange(this.value)" /> 分 <span class="lock-icon" id="lock-scoreColorDiffBase" title="需要管理者登入才能修改">🔒</span>
         <span style="font-size:12px;color:#888;">（只做主力色的人也有這個分數）</span>
+        <span id="scoreCDiffBaseSource" style="font-size:12px;"></span>
       </div>
+      <div class="score-admin-tip" style="display:none;color:#b7791f;font-size:12px;margin-top:6px;">⚠️ 此處修改僅供暫時試算（存在本機），正式值請改 Google Sheet 系統設定（score_cdiff_base）</div>
     </div>
 
     <!-- Section 4：計算按鈕 -->
@@ -975,7 +978,59 @@ function buildSystemSettings(raw) {
     min_interval: Number.isFinite(mi) ? mi : d.min_interval,
     pf_coef:      Number.isFinite(pf) ? pf : d.pf_coef,
     rework_target: Number.isFinite(rw) && rw > 0 ? rw : d.rework_target,
+    // 作業員評分：權重／保底分；格式錯誤或未設定時 value=null、error 說明原因（由 applySystemSettings 決定回退）
+    score_w: Object.fromEntries(SCORE_GROUP_KEYS.map(g => [g, parseScoreWeightSetting(raw[SCORE_SHEET_WEIGHT_KEYS[g]], g)])),
+    score_cdiff_base: parseScoreCDiffBaseSetting(raw.score_cdiff_base),
   };
+}
+// 作業員評分權重：系統設定 score_w_bx／score_w_mz／score_w_rw，逗號分隔，順序同 SCORE_GROUPS[g].dims
+// （保險桿：產量,車型,顏色,效率,出勤／馬自達：產量,車型,困難色,效率,出勤／整修：產量,車型,效率,出勤）
+const SCORE_SHEET_WEIGHT_KEYS = { bx:'score_w_bx', mz:'score_w_mz', rw:'score_w_rw' };
+function parseScoreWeightSetting(str, g) {
+  const s = String(str == null ? '' : str).trim();
+  if (!s) return { value: null, error: '未設定' };
+  const dims = SCORE_GROUPS[g].dims;
+  const nums = s.split(/[,，]/).map(p => Number(p.trim()));
+  if (nums.length !== dims.length) return { value: null, error: `「${s}」需為 ${dims.length} 個數字` };
+  if (nums.some(n => !Number.isFinite(n) || n < 0)) return { value: null, error: `「${s}」含非數字或負數` };
+  const sum = nums.reduce((a, b) => a + b, 0);
+  if (Math.abs(sum - 100) >= 0.001) return { value: null, error: `「${s}」總和 ${sum} ≠ 100` };
+  return { value: Object.fromEntries(dims.map((d, i) => [d, nums[i]])), error: null };
+}
+function parseScoreCDiffBaseSetting(str) {
+  const s = String(str == null ? '' : str).trim();
+  if (!s) return { value: null, error: '未設定' };
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return { value: null, error: `「${s}」需為 0～100 的數字` };
+  return { value: n, error: null };
+}
+// Sheet 讀到合法值 → 覆蓋 localStorage 並標記來源為 Sheet；否則保留 localStorage（再退回程式預設），console.warn 說明
+function applyScoreSystemSettings(settings, fromSheet) {
+  SCORE_GROUP_KEYS.forEach(g => {
+    const key = SCORE_SHEET_WEIGHT_KEYS[g];
+    const r = fromSheet && settings.score_w ? settings.score_w[g] : null;
+    if (r && r.value) {
+      localStorage.setItem(scoreKey('scoreWeights', g), JSON.stringify(r.value));
+      scoreSheetApplied[g] = true;
+      return;
+    }
+    scoreSheetApplied[g] = false;
+    const hasLocal = isValidScoreWeights(readScoreJson(scoreKey('scoreWeights', g)) || (g === 'bx' ? readScoreJson('scoreWeights') : null), g);
+    const why = r ? `系統設定 ${key} ${r.error}` : `無法讀取系統設定 ${key}`;
+    console.warn(`[評分] ${why}，${SCORE_GROUPS[g].label}權重改用${hasLocal ? '本機暫存值' : '程式預設值'}`);
+  });
+  const cb = fromSheet ? settings.score_cdiff_base : null;
+  if (cb && cb.value != null) {
+    localStorage.setItem(scoreKey('scoreColorDiffBase', 'mz'), String(cb.value));
+    scoreSheetApplied.cdiffBase = true;
+  } else {
+    scoreSheetApplied.cdiffBase = false;
+    const hasLocal = !isNaN(parseFloat(localStorage.getItem(scoreKey('scoreColorDiffBase', 'mz'))));
+    const why = cb ? `系統設定 score_cdiff_base ${cb.error}` : '無法讀取系統設定 score_cdiff_base';
+    console.warn(`[評分] ${why}，顏色困難度保底分改用${hasLocal ? '本機暫存值' : '程式預設值'}`);
+  }
+  // 評分頁已開過 → 重新載入並刷新畫面（沿用 loadScoreSettings 從 localStorage 讀值）
+  if (scoreUIInitialized) { loadScoreSettings(); buildScoringSettingsUI(); }
 }
 function showSystemSettingsWarning(msg) {
   const el = document.getElementById('sysSettingsWarning');
@@ -1022,7 +1077,8 @@ async function fetchSystemSettings(id, key) {
   }
 }
 // 把系統設定套用到 localStorage（其他函式已從這些 key 讀值）並刷新畫面
-function applySystemSettings(settings) {
+function applySystemSettings(settings, fromSheet) {
+  applyScoreSystemSettings(settings, fromSheet);
   localStorage.setItem('gsSheet', settings.sheet_name);
   localStorage.setItem('bxTarget', String(settings.bx_target));
   localStorage.setItem('mzTarget', String(settings.mz_target));
@@ -1038,7 +1094,7 @@ function applySystemSettings(settings) {
 }
 async function refreshSystemSettings(id, key) {
   const { settings, ok } = await fetchSystemSettings(id, key);
-  applySystemSettings(settings);
+  applySystemSettings(settings, ok);
   return ok;
 }
 async function manualRefreshSystemSettings() {
@@ -1132,6 +1188,7 @@ let scoreRules = [];          // 難度規則（僅保險桿組）
 let scoreFallbackScore = 1;   // 難度規則「其他一律」分數（僅保險桿組）
 let scoreColorDiff = [];      // 顏色困難度清單（僅馬自達組）[{ color, score }]
 let scoreColorDiffBase = 50;  // 顏色困難度保底分（僅馬自達組，localStorage scoreColorDiffBase_mz）
+let scoreSheetApplied = { bx:false, mz:false, rw:false, cdiffBase:false }; // 目前值是否來自 Sheet「系統設定」（本機試算修改後轉為 false）
 let scoreRangeMode = 'lastmonth';
 // { bx:{...}, mz:{...}, rw:{...} }，每組 = { group, start, end, minSec, rows:[...], excluded:[{pid,reason,unassigned?}], weights, targets, groupTarget, effFull, effZero, maxQty, maxDiv, maxColorDiv, maxColorDiff, colorDiffBase, error? }
 let scoreResult = null;
@@ -4763,7 +4820,24 @@ function renderScoreWeightInputs() {
     document.getElementById(id + 'Field').style.display = show ? '' : 'none';
     document.getElementById(id).value = show ? w[d] : '';
   });
+  renderScoreSettingSource('scoreWeightSource', scoreWeightSourceOf(scoreGroup));
   updateScoreWeightSum();
+}
+// 目前值來源：Sheet（系統設定）／本機暫存（localStorage）／程式預設
+function scoreWeightSourceOf(g) {
+  if (scoreSheetApplied[g]) return 'sheet';
+  const w = readScoreJson(scoreKey('scoreWeights', g)) || (g === 'bx' ? readScoreJson('scoreWeights') : null);
+  return isValidScoreWeights(w, g) ? 'local' : 'default';
+}
+function scoreCDiffBaseSource() {
+  if (scoreSheetApplied.cdiffBase) return 'sheet';
+  return isNaN(parseFloat(localStorage.getItem(scoreKey('scoreColorDiffBase', 'mz')))) ? 'default' : 'local';
+}
+function renderScoreSettingSource(elId, src) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  el.textContent = src === 'sheet' ? '來源：Sheet' : src === 'local' ? '來源：本機暫存' : '來源：程式預設';
+  el.style.color = src === 'sheet' ? '#1D9E75' : '#c0392b';
 }
 function onScoreWeightChange() {
   const w = {};
@@ -4772,6 +4846,8 @@ function onScoreWeightChange() {
   });
   scoreWeightsByGroup[scoreGroup] = w;
   localStorage.setItem(scoreKey('scoreWeights', scoreGroup), JSON.stringify(w));
+  scoreSheetApplied[scoreGroup] = false; // 管理者暫時試算，下次讀到 Sheet 值會被覆蓋
+  renderScoreSettingSource('scoreWeightSource', 'local');
   updateScoreWeightSum();
 }
 function scoreWeightSumOf(g) {
@@ -4796,6 +4872,7 @@ function updateScoreWeightSum() {
 function resetScoreWeights() {
   scoreWeightsByGroup[scoreGroup] = { ...SCORE_GROUPS[scoreGroup].defaultWeights };
   localStorage.setItem(scoreKey('scoreWeights', scoreGroup), JSON.stringify(scoreWeightsByGroup[scoreGroup]));
+  scoreSheetApplied[scoreGroup] = false;
   renderScoreWeightInputs();
 }
 
@@ -4849,12 +4926,15 @@ function renderScoreColorDiff() {
       <td style="text-align:center;color:#bbb;">（固定）</td>
     </tr>`;
   document.getElementById('scoreColorDiffBase').value = scoreColorDiffBase;
+  renderScoreSettingSource('scoreCDiffBaseSource', scoreCDiffBaseSource());
 }
 function onScoreColorDiffBaseChange(v) {
   const n = parseFloat(v);
   scoreColorDiffBase = isNaN(n) ? 50 : Math.max(0, Math.min(100, n));
   localStorage.setItem(scoreKey('scoreColorDiffBase', 'mz'), String(scoreColorDiffBase));
+  scoreSheetApplied.cdiffBase = false;
   document.getElementById('scoreColorDiffBase').value = scoreColorDiffBase;
+  renderScoreSettingSource('scoreCDiffBaseSource', 'local');
 }
 function updateScoreColorDiff(idx, field, value) {
   if (field === 'color') scoreColorDiff[idx].color = String(value || '').trim().toUpperCase();
@@ -5338,7 +5418,8 @@ function updatePipelineNotice() {
 // ── Admin Login ──────────────────────────────────────────────────────────────
 const ADMIN_PASSWORD_HASH = '1758525ce651a482a458a59c562ec9eb81cfd0fd5a88b246375f7cd237c94a78'; // yk0574 的 SHA-256
 const ADMIN_SESSION_KEY = 'admin_logged_in_until';
-const ADMIN_LOCK_FIELD_IDS = ['sheetsId','apiKey','sheetName','clearSettingsBtn','restoreDefaultsBtn','bxTarget','mzTarget','minInterval','pfCoefficientSelect'];
+const ADMIN_LOCK_FIELD_IDS = ['sheetsId','apiKey','sheetName','clearSettingsBtn','restoreDefaultsBtn','bxTarget','mzTarget','minInterval','pfCoefficientSelect',
+  'wQty','wDiv','wCDiv','wCDif','wEff','wAtt','scoreWeightResetBtn','scoreColorDiffBase']; // 評分權重／保底分：正式值來自 Sheet，管理者可暫時試算
 
 async function sha256(text) {
   const buf = new TextEncoder().encode(text);
@@ -5370,6 +5451,7 @@ function applyAdminLockUI(loggedIn) {
   }
   const tip = document.getElementById('sysSettingsTip');
   if (tip) tip.style.display = loggedIn ? '' : 'none';
+  document.querySelectorAll('.score-admin-tip').forEach(el => { el.style.display = loggedIn ? '' : 'none'; });
   updateAdminCountdown();
 }
 
