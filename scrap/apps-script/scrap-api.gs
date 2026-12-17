@@ -4,7 +4,7 @@
  * ── 部署方式 ──────────────────────────────────────────────
  * 1. 建立一個新的 Google Sheet → 擴充功能 → Apps Script，將本檔內容整份貼上並儲存。
  * 2. 首次使用：在編輯器上方函式選單選擇 setupSheets，按「執行」一次並完成授權。
- *    會建立「報廢明細」「下拉選單資料」「料號主檔」三個分頁（已存在則跳過，不覆蓋資料）。
+ *    會建立「報廢明細」「下拉選單資料」「料號主檔」「刪除紀錄」四個分頁（已存在則跳過，不覆蓋資料）。
  * 3. 部署 → 新增部署作業 → 類型選「網頁應用程式」
  *      執行身分：我
  *      存取權：所有人
@@ -15,15 +15,19 @@
  * GET  ?action=options
  * GET  ?action=list&from=yyyy-MM-dd&to=yyyy-MM-dd[&unit=xxx]
  * POST body（JSON 字串，Content-Type: text/plain）：
- *      {action:'add', date, unit, shift, car, machine, partNo, name, qty,
+ *      {action:'add', [id,] date, unit, shift, car, machine, partNo, name, qty,
  *       defectType, reason, respUnit, operator, note}
+ *        → {ok:true, id}；帶 id 且已存在於報廢明細或刪除紀錄時 → {ok:true, id, skipped:true}
  *      {action:'addBatch', records:[{id, createdAt, date, unit, shift, car, machine, partNo, name, qty,
  *                                     defectType, reason, respUnit, operator, note}, ...]}
  *        → {ok:true, saved:[id...], skipped:[id...], failed:[{id, error}]}
- *        ID 欄使用前端送來的 id；ID 已存在者跳過（算成功，重複上傳不會產生重複資料）
+ *        ID 欄使用前端送來的 id；ID 已存在於報廢明細或刪除紀錄者跳過（算成功，重複上傳不會產生重複資料，
+ *        也不會把查詢頁已刪除的資料補回來）
  *        建立時間＝平板填寫時間 createdAt（yyyy-MM-dd HH:mm:ss，缺少或格式不符時改用上傳時間）
  *        上傳時間＝伺服器收到的時間（action=add 時兩者相同）
- *      {action:'delete', id}
+ *      {action:'delete', id}                    （手機頁用，只能刪未列印）
+ *      {action:'deleteRecord', id, reason}      （查詢頁管理用，已列印也可刪）
+ *        → 整列複製到「刪除紀錄」（加刪除時間、刪除原因）後才刪除原列；回傳 {ok:true, wasPrinted}
  *      {action:'markPrinted', date, unit}
  * 錯誤一律回傳 {ok:false, error:訊息}。
  *
@@ -34,6 +38,7 @@
 var SHEET_RECORDS = '報廢明細';
 var SHEET_OPTIONS = '下拉選單資料';
 var SHEET_PARTS = '料號主檔';
+var SHEET_DELETED = '刪除紀錄';
 
 var STATUS_UNPRINTED = '未列印';
 var STATUS_PRINTED = '已列印';
@@ -59,6 +64,9 @@ var RECORD_FIELDS = [
   ['備註', 'note'],
   ['上傳時間', 'uploadedAt']  // 新欄位一律加在最後，避免影響既有用欄位位置讀寫的邏輯
 ];
+
+// 刪除紀錄 = 報廢明細全部欄位（同順序）+ 以下兩欄
+var DELETED_EXTRA_HEADERS = ['刪除時間', '刪除原因'];
 
 // 以文字格式儲存的欄位（避免日期時區偏移、件號被轉成數字）
 var TEXT_KEYS = ['id', 'date', 'car', 'machine', 'partNo', 'name'];
@@ -147,6 +155,20 @@ function setupSheets() {
       }
     }
   }
+
+  // (d) 刪除紀錄
+  if (!ss.getSheetByName(SHEET_DELETED)) {
+    var sd = ss.insertSheet(SHEET_DELETED);
+    var delHeaders = RECORD_FIELDS.map(function (f) { return f[0]; }).concat(DELETED_EXTRA_HEADERS);
+    if (sd.getMaxColumns() < delHeaders.length) {
+      sd.insertColumnsAfter(sd.getMaxColumns(), delHeaders.length - sd.getMaxColumns());
+    }
+    sd.getRange(1, 1, 1, delHeaders.length).setValues([delHeaders]).setFontWeight('bold');
+    TEXT_KEYS.forEach(function (key) {
+      sd.getRange(1, colOf_(key), sd.getMaxRows(), 1).setNumberFormat('@');
+    });
+    sd.setFrozenRows(1);
+  }
 }
 
 /* ============================================================
@@ -233,6 +255,7 @@ function doPost(e) {
       case 'add': handler = addRecord_; break;
       case 'addBatch': handler = addBatch_; break;
       case 'delete': handler = deleteRecord_; break;
+      case 'deleteRecord': handler = adminDeleteRecord_; break;
       case 'markPrinted': handler = markPrinted_; break;
       default:
         return json_({ ok: false, error: '未知的 action：' + (body.action || '(空白)') });
@@ -254,10 +277,14 @@ function doPost(e) {
 
 // 舊版頁面用的單筆新增（保留相容）
 function addRecord_(b) {
+  var id = b.id == null ? '' : String(b.id).trim();
+  if (id && !ID_RE.test(id)) return { ok: false, error: 'id 格式不正確' };
+  if (id && existingIds_()[id]) return { ok: true, id: id, skipped: true };
+
   var built = buildRecord_(b);
   if (built.error) return { ok: false, error: built.error };
   var rec = built.rec;
-  rec.id = Utilities.getUuid();
+  rec.id = id || Utilities.getUuid();
   rec.uploadedAt = nowStr_();
   rec.createdAt = rec.uploadedAt;
 
@@ -271,22 +298,14 @@ function addBatch_(b) {
   var list = b.records;
   if (!Array.isArray(list)) return { ok: false, error: 'records 需為陣列' };
 
-  var existing = {};
-  var sh = mustSheet_(SHEET_RECORDS);
-  var lastRow = sh.getLastRow();
-  if (lastRow > 1) {
-    sh.getRange(2, colOf_('id'), lastRow - 1, 1).getDisplayValues().forEach(function (r) {
-      var v = String(r[0]).trim();
-      if (v) existing[v] = true;
-    });
-  }
+  var existing = existingIds_();
 
   var saved = [], skipped = [], failed = [], toWrite = [];
   var now = nowStr_();
   list.forEach(function (r) {
     var id = r && r.id != null ? String(r.id).trim() : '';
     if (!ID_RE.test(id)) { failed.push({ id: id, error: 'id 格式不正確' }); return; }
-    if (existing[id]) { skipped.push(id); return; }  // 已寫入過（例如回應遺失後重送）
+    if (existing[id]) { skipped.push(id); return; }  // 已寫入過（例如回應遺失後重送）或已在查詢頁刪除
     var built = buildRecord_(r);
     if (built.error) { failed.push({ id: id, error: built.error }); return; }
     var createdAt = r.createdAt == null ? '' : String(r.createdAt).trim();
@@ -449,6 +468,53 @@ function deleteRecord_(b) {
   return { ok: false, error: '找不到此筆資料' };
 }
 
+// 查詢頁管理用刪除：不檢查狀態；先整列複製到刪除紀錄，確認寫入成功後才刪除原列（呼叫端已持有 ScriptLock）
+function adminDeleteRecord_(b) {
+  var id = String(b.id || '').trim();
+  var reason = String(b.reason || '').trim();
+  if (!reason) return { ok: false, error: '請填寫刪除原因' };
+  if (!id) return { ok: false, error: '找不到資料' };
+
+  var sh = mustSheet_(SHEET_RECORDS);
+  var sd = mustSheet_(SHEET_DELETED);
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return { ok: false, error: '找不到資料' };
+
+  var ids = sh.getRange(2, colOf_('id'), lastRow - 1, 1).getDisplayValues();
+  var row = -1;
+  for (var i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]).trim() === id) { row = i + 2; break; }
+  }
+  if (row < 0) return { ok: false, error: '找不到資料' };
+
+  var nCols = RECORD_FIELDS.length;
+  ensureRecordColumns_(sh);
+  var wasPrinted = String(sh.getRange(row, colOf_('status')).getDisplayValue()).trim() === STATUS_PRINTED;
+
+  var destRow = sd.getLastRow() + 1;
+  try {
+    var need = nCols + DELETED_EXTRA_HEADERS.length;
+    if (sd.getMaxColumns() < need) sd.insertColumnsAfter(sd.getMaxColumns(), need - sd.getMaxColumns());
+    if (destRow > sd.getMaxRows()) sd.insertRowsAfter(sd.getMaxRows(), destRow - sd.getMaxRows());
+    sh.getRange(row, 1, 1, nCols).copyTo(sd.getRange(destRow, 1, 1, nCols));  // 值與格式原樣複製
+    sd.getRange(destRow, nCols + 1, 1, 2).setNumberFormat('@').setValues([[nowStr_(), reason]]);
+    SpreadsheetApp.flush();
+    if (String(sd.getRange(destRow, colOf_('id')).getDisplayValue()).trim() !== id) {
+      throw new Error('複製後驗證不符');
+    }
+  } catch (copyErr) {
+    try {
+      if (sd.getLastRow() >= destRow) sd.deleteRow(destRow);  // 清掉寫到一半的紀錄
+    } catch (cleanErr) {
+      console.log('刪除紀錄清理失敗：' + errMsg_(cleanErr) + '｜row ' + destRow);
+    }
+    return { ok: false, error: '寫入刪除紀錄失敗，未刪除原資料：' + errMsg_(copyErr) };
+  }
+
+  sh.deleteRow(row);
+  return { ok: true, wasPrinted: wasPrinted };
+}
+
 function markPrinted_(b) {
   var date = String(b.date || '').trim();
   var unit = String(b.unit || '').trim();
@@ -511,6 +577,22 @@ function readRecords_() {
     out.push(o);
   });
   return out;
+}
+
+// 報廢明細＋刪除紀錄的 ID 集合（刪除紀錄尚未建立時只看報廢明細）
+function existingIds_() {
+  var set = {};
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  [mustSheet_(SHEET_RECORDS), ss.getSheetByName(SHEET_DELETED)].forEach(function (sh) {
+    if (!sh) return;
+    var lastRow = sh.getLastRow();
+    if (lastRow < 2) return;
+    sh.getRange(2, colOf_('id'), lastRow - 1, 1).getDisplayValues().forEach(function (r) {
+      var v = String(r[0]).trim();
+      if (v) set[v] = true;
+    });
+  });
+  return set;
 }
 
 // 報廢明細欄數不足 RECORD_FIELDS 時在最右邊補欄

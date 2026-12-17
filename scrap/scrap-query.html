@@ -118,6 +118,34 @@
   .modal-title { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
   .modal-sub { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
   .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .modal.wide { width: min(480px, calc(100% - 32px)); border-color: var(--err); }
+  .modal dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 14px; font-size: 15px; }
+  .modal dt { color: var(--muted); }
+  .modal dd { margin: 0; word-break: break-all; }
+  .modal label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .modal textarea {
+    width: 100%; min-height: 72px; padding: 8px 10px; resize: vertical;
+    font-size: 15px; font-family: inherit; color: var(--text);
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+  }
+  .modal .warn-text { color: var(--err); font-weight: 700; margin: 0 0 12px; }
+  .modal .msg { margin: 10px 0 0; }
+  .modal-actions.spaced { margin-top: 16px; }
+
+  .btn.danger { color: var(--err); border-color: var(--err); background: transparent; }
+  .btn.danger:hover { background: var(--err-bg); }
+  .btn.danger.solid { background: var(--err); color: #fff; font-weight: 700; }
+  .btn.sm { min-height: 32px; padding: 0 12px; font-size: 14px; }
+
+  .detail-wrap { margin-top: 12px; overflow-x: auto; }
+  .detail-title { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  table.result.detail th, table.result.detail td { white-space: nowrap; padding: 6px 8px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200;
+    max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 6px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--ok); box-shadow: var(--paper-shadow);
+  }
 
   /* ================= 列印區（固定黑白，不受主題影響） ================= */
   #print-area { padding: 0 16px 40px; }
@@ -195,6 +223,10 @@
         <button type="button" class="btn" id="closePreviewBtn">關閉預覽</button>
       </div>
     </div>
+    <div class="detail-wrap">
+      <div class="detail-title">明細（僅螢幕顯示，不會列印）</div>
+      <div id="detailBox"></div>
+    </div>
   </section>
 
   <div class="modal-mask hidden" id="printConfirm" role="dialog" aria-modal="true" aria-labelledby="printConfirmTitle">
@@ -207,6 +239,23 @@
       </div>
     </div>
   </div>
+
+  <div class="modal-mask hidden" id="delModal" role="dialog" aria-modal="true" aria-labelledby="delModalTitle">
+    <div class="modal wide">
+      <div class="modal-title" id="delModalTitle">刪除這筆報廢資料？</div>
+      <dl id="delInfo"></dl>
+      <p class="warn-text hidden" id="delPrintedWarn">此日單據已列印，刪除後需重新列印並重新簽核</p>
+      <label for="delReason">刪除原因（必填）</label>
+      <textarea id="delReason" maxlength="200"></textarea>
+      <div class="msg err hidden" id="delErr"></div>
+      <div class="modal-actions spaced">
+        <button type="button" class="btn danger solid" id="delOkBtn">確認刪除</button>
+        <button type="button" class="btn" id="delCancelBtn">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
 </div>
 
 <div id="print-area"></div>
@@ -232,6 +281,9 @@
   var queried = null;     // {from, to, unit}
   var preview = null;     // {date, unit}
   var printJob = null;
+  var delTarget = null;   // 刪除 modal 目前的資料列
+  var delBusy = false;
+  var toastTimer = null;
 
   /* ---------- 共用 ---------- */
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -269,6 +321,14 @@
 
   function showTop(type, text) { var m = $('topMsg'); m.className = 'msg ' + type; m.textContent = text; }
   function hideTop() { $('topMsg').className = 'msg hidden'; }
+
+  function toast(text) {
+    var t = $('toast');
+    t.textContent = text;
+    t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 4000);
+  }
 
   /* ---------- 主題 ---------- */
   function applyTheme(t) {
@@ -309,7 +369,7 @@
         groups = {};
         (j.rows || []).forEach(function (r) { (groups[r.date] = groups[r.date] || []).push(r); });
         renderResult();
-        if (preview && preview.unit === unit && groups[preview.date]) renderPreview(preview.date);
+        if (preview && preview.unit === unit && groups[preview.date]) renderPreview(preview.date, true);
         else closePreview();
       })
       .catch(function (err) {
@@ -422,7 +482,36 @@
       '</div>';
   }
 
-  function renderPreview(date) {
+  // 螢幕專用明細（與列印區同排序），每列附刪除按鈕
+  function renderDetail(rows) {
+    var body = rows.map(function (r) {
+      var printed = r.status === '已列印';
+      return '<tr>' +
+        '<td>' + esc(r.shift) + '</td>' +
+        '<td>' + esc(r.car) + '</td>' +
+        '<td>' + esc(r.partNo) + '</td>' +
+        '<td>' + esc(r.name) + '</td>' +
+        '<td class="num">' + esc(r.qty) + '</td>' +
+        '<td>' + esc(r.defectType) + '</td>' +
+        '<td>' + esc(r.reason) + '</td>' +
+        '<td>' + esc(r.respUnit) + '</td>' +
+        '<td>' + esc(r.operator) + '</td>' +
+        '<td>' + esc(r.createdAt) + '</td>' +
+        '<td><span class="st ' + (printed ? 'all' : 'none') + '">' + esc(r.status || '未列印') + '</span></td>' +
+        '<td><button type="button" class="btn danger sm" data-del-id="' + esc(r.id) + '">刪除</button></td>' +
+        '</tr>';
+    }).join('');
+    $('detailBox').innerHTML =
+      '<table class="result detail"><thead><tr><th>班別</th><th>車型</th><th>件號</th><th>車色</th><th style="text-align:right">數量</th>' +
+      '<th>不良類別</th><th>不良原因</th><th>責任單位</th><th>填寫人</th><th>建立時間</th><th>狀態</th><th>操作</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table>';
+
+    Array.prototype.forEach.call($('detailBox').querySelectorAll('button[data-del-id]'), function (b) {
+      b.addEventListener('click', function () { openDelete(b.getAttribute('data-del-id')); });
+    });
+  }
+
+  function renderPreview(date, noScroll) {
     var unit = queried ? queried.unit : $('unit').value;
     var rows = sortForPrint(groups[date] || []);
     preview = { date: date, unit: unit };
@@ -447,14 +536,16 @@
     var st = groupStatus(rows);
     $('previewInfo').innerHTML = '單據預覽：<b>' + esc(date) + '</b>　' + esc(unit) + '　共 ' + rows.length +
       ' 筆、' + pageCount + ' 頁　<span class="st ' + st.cls + '">' + st.text + '</span>';
+    renderDetail(rows);
     $('previewPanel').classList.remove('hidden');
     renderResult();
-    $('previewPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!noScroll) $('previewPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function closePreview() {
     preview = null;
     $('print-area').innerHTML = '';
+    $('detailBox').innerHTML = '';
     $('previewPanel').classList.add('hidden');
     if (Object.keys(groups).length) renderResult();
   }
@@ -495,6 +586,60 @@
     finishPrint();
   });
   window.addEventListener('afterprint', finishPrint);
+
+  /* ---------- 刪除單筆（deleteRecord：已列印也可刪，需填原因） ---------- */
+  function openDelete(id) {
+    if (!preview || delBusy) return;
+    var r = (groups[preview.date] || []).filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    delTarget = r;
+    $('delInfo').innerHTML = [['車型', r.car], ['件號', r.partNo], ['車色', r.name], ['數量', r.qty], ['不良原因', r.reason]]
+      .map(function (p) { return '<dt>' + p[0] + '</dt><dd>' + esc(p[1]) + '</dd>'; }).join('');
+    $('delPrintedWarn').classList.toggle('hidden', r.status !== '已列印');
+    $('delReason').value = '';
+    $('delErr').classList.add('hidden');
+    $('delModal').classList.remove('hidden');
+    $('delReason').focus();
+  }
+
+  function closeDelete() {
+    if (delBusy) return;
+    delTarget = null;
+    $('delModal').classList.add('hidden');
+  }
+
+  function setDelBusy(b) {
+    delBusy = b;
+    $('delOkBtn').disabled = b;
+    $('delCancelBtn').disabled = b;
+    $('delReason').disabled = b;
+    $('delOkBtn').textContent = b ? '刪除中…' : '確認刪除';
+  }
+
+  function showDelErr(text) { $('delErr').textContent = text; $('delErr').classList.remove('hidden'); }
+
+  $('delOkBtn').addEventListener('click', function () {
+    if (!delTarget || delBusy) return;
+    var reason = $('delReason').value.trim();
+    if (!reason) { showDelErr('請填寫刪除原因'); $('delReason').focus(); return; }
+    $('delErr').classList.add('hidden');
+    setDelBusy(true);
+    apiPost({ action: 'deleteRecord', id: delTarget.id, reason: reason })
+      .then(function (j) {
+        setDelBusy(false);
+        closeDelete();
+        toast(j.wasPrinted ? '已刪除。此日單據已列印，請重新列印並重新簽核' : '已刪除');
+        return runQuery();
+      }, function (err) {
+        setDelBusy(false);
+        showDelErr('刪除失敗：' + err.message);
+      });
+  });
+  $('delCancelBtn').addEventListener('click', closeDelete);
+  $('delModal').addEventListener('click', function (e) { if (e.target === $('delModal')) closeDelete(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('delModal').classList.contains('hidden')) closeDelete();
+  });
 
   $('closePreviewBtn').addEventListener('click', closePreview);
   $('queryBtn').addEventListener('click', runQuery);
