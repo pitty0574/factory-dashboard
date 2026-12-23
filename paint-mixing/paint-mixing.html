@@ -138,6 +138,27 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
 .btn.op .nf{color:var(--warn);font-size:16px;font-weight:600}
 .pill.data{font-size:16px}
 .nf{color:var(--warn);font-size:16px}
+.quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:8px}
+.qb{min-height:60px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-size:18px;font-weight:700;
+  cursor:pointer;padding:6px 8px;line-height:1.2;overflow-wrap:anywhere;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.qb small{font-size:16px;font-weight:400;color:var(--ink2)}
+.qb[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.qb[aria-pressed="true"] small{color:var(--accent-ink)}
+.qb.other{font-weight:600;color:var(--accent);border-style:dashed}
+.legend{font-size:16px;color:var(--ink2);margin:0 0 10px}
+.autoSw{color:var(--sug);font-style:italic;font-weight:700}
+.fld.auto,.fld.auto input,.drum.auto .fld,input.fld.auto{color:var(--sug);font-style:italic;border-color:var(--sug)}
+.chk.auto label{color:var(--sug);font-style:italic}
+.stepper.auto output{color:var(--sug);font-style:italic;border-color:var(--sug)}
+.stepper.need output{border-color:var(--warn);background:var(--warn-bg)}
+.tconfirm{margin-top:6px}
+.mainq{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px;align-items:center}
+.mainq .chip{min-width:64px}
+.mainq .lbl{font-size:16px;color:var(--ink2)}
+.sec{font-size:17px;color:var(--ink2);font-weight:600;margin:14px 0 6px;border-top:1px dashed var(--line);padding-top:10px}
+.help ol{padding-left:22px;margin:6px 0}
+.help li{margin:0 0 14px;font-size:18px}
+.help li .en{display:block;margin-top:2px}
 </style>
 </head>
 <body>
@@ -149,22 +170,23 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
   <span class="pill" id="todayCount"></span>
   <span class="pill" id="syncPill"></span>
   <span class="pill data" id="dataPill"></span>
-  <button class="btn small" id="btnSync">上傳</button>
-  <button class="btn small" id="btnSet">設定</button>
+  <button class="btn small" id="btnSync"></button>
+  <button class="btn small" id="btnSet">設定 <span class="en">Settings</span></button>
+  <button class="btn small" id="btnHelp">說明 <span class="en">Help</span></button>
 </div>
 
 <div class="wrap">
-  <section class="panel" aria-label="新增紀錄">
-    <div class="grid g3" style="margin-bottom:12px">
-      <div><label class="f" for="fTime">調漆時間</label><input class="fld" id="fTime" type="time"></div>
-      <div><label class="f">塗料溫度 (℃)</label>
-        <div class="stepper"><button class="chip" id="tMinus" aria-label="溫度減一">−</button><output id="tVal">20</output><button class="chip" id="tPlus" aria-label="溫度加一">＋</button></div></div>
-      <div><label class="f">廠商</label><button class="fld" id="fVendor"></button></div>
+  <section class="panel" aria-label="新增紀錄 New entry">
+    <div id="quickBox">
+      <label class="f">① 常用件號 <span class="en">Frequent parts</span> <span class="req">*</span></label>
+      <div class="quick" id="quick"></div>
     </div>
+    <p class="legend"><span class="autoSw">紫色斜體</span>＝自動帶入，可修改 <span class="en">Purple italic = auto-filled, editable</span></p>
 
-    <div class="grid g2" style="margin-bottom:12px">
-      <div><label class="f">塗料件號</label><button class="fld empty" id="fPart">選擇件號</button></div>
-      <div><label class="f">塗料批號</label><button class="fld empty" id="fLot">選擇批號</button></div>
+    <div class="grid g3" style="margin-bottom:12px">
+      <div><label class="f">塗料件號 <span class="en">Part No.</span> <span class="req">*</span></label><button class="fld empty" id="fPart"></button></div>
+      <div><label class="f">廠商 <span class="en">Vendor</span></label><button class="fld" id="fVendor"></button></div>
+      <div><label class="f">塗料批號 <span class="en">Lot No.</span> <span class="req">*</span></label><button class="fld empty" id="fLot"></button></div>
     </div>
 
     <div style="margin-bottom:12px">
@@ -173,17 +195,19 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
         <button class="btn small" id="nextDrum">換下一桶 <span class="en">Next drum</span> ＋1</button>
         <button class="btn small" id="addDrum">＋ 加一桶 <span class="en">Add drum</span></button>
       </div>
-      <label class="f">桶號 <span class="en">Drum No.</span></label>
+      <label class="f">② 桶號 <span class="en">Drum No.</span></label>
       <div id="drums"></div>
       <div class="stock" id="stockHint"></div>
       <div class="hint warn" id="drumWarn"></div>
     </div>
 
+    <div class="sec">③ 調配 <span class="en">Mixing</span></div>
     <div class="grid g3" id="amounts" style="margin-bottom:4px">
-      <div><label class="f" for="fMain">主劑 (KG)</label><input class="fld" id="fMain" inputmode="decimal" autocomplete="off"></div>
-      <div><label class="f" for="fSolv">溶劑 (KG)</label><input class="fld" id="fSolv" inputmode="decimal" autocomplete="off"></div>
-      <div><label class="f" for="fHard">硬化劑 (KG)</label><input class="fld" id="fHard" inputmode="decimal" autocomplete="off"></div>
+      <div><label class="f" for="fMain">主劑 <span class="en">Base (KG)</span> <span class="req">*</span></label><input class="fld" id="fMain" inputmode="decimal" autocomplete="off"></div>
+      <div><label class="f" for="fSolv">溶劑 <span class="en">Solvent (KG)</span></label><input class="fld" id="fSolv" inputmode="decimal" autocomplete="off"></div>
+      <div><label class="f" for="fHard">硬化劑 <span class="en">Hardener (KG)</span></label><input class="fld" id="fHard" inputmode="decimal" autocomplete="off"></div>
     </div>
+    <div class="mainq" id="mainChips"></div>
     <div class="hint" id="ratioHint"></div>
     <div style="margin:8px 0">
       <label class="f">溶劑種類 <span class="en">Solvent type</span> <span class="req">*</span></label>
@@ -198,37 +222,45 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
       </div>
     </details>
 
-    <div class="grid g2" style="margin:8px 0 12px">
-      <div><label class="f" for="fVisc">粘度 (秒)</label><input class="fld" id="fVisc" inputmode="decimal" autocomplete="off" placeholder="例 12.5"><div class="hint" id="viscHint"></div></div>
-      <div><label class="f">阻抗值 (MΩ)</label><div class="chips" id="impChips"></div></div>
+    <div class="sec">④ 實測 <span class="en">Measured</span></div>
+    <div class="grid g2" style="margin-bottom:12px">
+      <div><label class="f">塗料溫度 <span class="en">Paint temp. (℃)</span> <span class="req">*</span></label>
+        <div class="stepper" id="tBox"><button class="chip" id="tMinus" aria-label="溫度減一 Temp −1">−</button><output id="tVal">20</output><button class="chip" id="tPlus" aria-label="溫度加一 Temp +1">＋</button></div>
+        <button class="btn small tconfirm" id="tOk" hidden>✓ 確認今天溫度 <span class="en">Confirm today's temp.</span></button></div>
+      <div><label class="f" for="fTime">調漆時間 <span class="en">Mix time</span></label><input class="fld" id="fTime" type="time"></div>
+    </div>
+    <div class="grid g2" style="margin-bottom:12px">
+      <div><label class="f" for="fVisc">粘度 <span class="en">Viscosity (sec)</span> <span class="req">*</span></label><input class="fld" id="fVisc" inputmode="decimal" autocomplete="off" placeholder="例 e.g. 12.5"><div class="hint" id="viscHint"></div></div>
+      <div><label class="f">阻抗值 <span class="en">Resistance (MΩ)</span></label><div class="chips" id="impChips"></div></div>
     </div>
 
+    <div class="sec">⑤ 生產 <span class="en">Production</span></div>
     <div class="grid g2" style="margin-bottom:8px">
-      <div><label class="f">生產車型別（可複選）</label><button class="fld empty" id="fModels">選擇車型</button></div>
-      <div><label class="f">顏色</label><button class="fld empty" id="fColor">選擇顏色</button></div>
+      <div><label class="f">生產車型別（可複選）<span class="en">Car models</span> <span class="req">*</span></label><button class="fld empty" id="fModels"></button></div>
+      <div><label class="f">顏色 <span class="en">Color</span> <span class="req">*</span></label><button class="fld empty" id="fColor"></button></div>
     </div>
-    <div class="chk"><input type="checkbox" id="fEsd"><label for="fEsd">靜電噴塗（原表寫「電」或「靜電」）</label></div>
+    <div class="chk" id="esdBox"><input type="checkbox" id="fEsd"><label for="fEsd">靜電噴塗（原表寫「電」或「靜電」）<span class="en">Electrostatic</span></label></div>
 
     <details id="gunBox" hidden>
-      <summary>噴槍圈數設定（選填）</summary>
+      <summary>噴槍圈數設定（選填）<span class="en">&nbsp;Spray gun turns (optional)</span></summary>
       <div class="grid g2">
-        <div><label class="f" for="fGun1">第一支</label><input class="fld" id="fGun1" inputmode="decimal"></div>
-        <div><label class="f" for="fGun2">第二支</label><input class="fld" id="fGun2" inputmode="decimal"></div>
+        <div><label class="f" for="fGun1">第一支 <span class="en">Gun 1</span></label><input class="fld" id="fGun1" inputmode="decimal"></div>
+        <div><label class="f" for="fGun2">第二支 <span class="en">Gun 2</span></label><input class="fld" id="fGun2" inputmode="decimal"></div>
       </div>
     </details>
 
     <div class="actions">
-      <button class="btn primary" id="btnSave">儲存這筆</button>
-      <button class="btn" id="btnCopy">複製上一筆</button>
-      <button class="btn" id="btnClear">清空</button>
+      <button class="btn primary" id="btnSave">儲存這筆 <span class="en">Save</span></button>
+      <button class="btn" id="btnCopy">複製上一筆 <span class="en">Copy last</span></button>
+      <button class="btn" id="btnClear">清空 <span class="en">Clear</span></button>
     </div>
   </section>
 
-  <section class="panel" aria-label="紀錄清單">
-    <h2>紀錄清單</h2>
+  <section class="panel" aria-label="紀錄清單 Records">
+    <h2>紀錄清單 <span class="en">Records</span></h2>
     <div class="tabs">
-      <button class="chip" id="tabToday" aria-pressed="true">今日</button>
-      <button class="chip" id="tabPending" aria-pressed="false">未上傳</button>
+      <button class="chip" id="tabToday" aria-pressed="true">今日 <span class="en">Today</span></button>
+      <button class="chip" id="tabPending" aria-pressed="false">未上傳 <span class="en">Pending</span></button>
     </div>
     <div id="recList"></div>
   </section>
@@ -274,6 +306,9 @@ let deviceId = '';
 let tab = 'today';
 let f;               // 目前表單
 let touched = {solv:false, hard:false};
+let auto = new Set();          // 自動帶入、尚未被修改的欄位（畫面用紫色斜體區分）
+let tempConfirmedOn = '';      // 每天第一筆要確認塗料溫度
+const DEFAULT_MAINS = [6, 9, 10, 12, 15];
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
 const pad = n => String(n).padStart(2,'0');
@@ -562,7 +597,7 @@ async function chooseOp(){
   recentOps = [id, ...recentOps.filter(x => x !== id)].slice(0, 30);
   await Store.set('operator', op); await Store.set('recentOps', recentOps);
   drawOp();
-  if(!op.name) toast(`查無工號 ${id}，仍可使用 ID not in roster — saved anyway`);
+  if(!op.name) toast(`查無工號 ${id}，仍可使用 ID ${id} not in roster — can still be used`);
   return true;
 }
 
@@ -577,10 +612,10 @@ function pick({title, options, selected = [], multi = false, allowNew = false, n
     const ov = document.createElement('div'); ov.className = 'ov';
     const sel = new Set(selected);
     ov.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title.replace(/<[^>]+>/g, ''))}">
-      <header><h3>${title}</h3><button class="btn small" data-x>${multi ? '取消' : '關閉'}</button></header>
+      <header><h3>${title}</h3><button class="btn small" data-x>${multi ? '取消 <span class="en">Cancel</span>' : '關閉 <span class="en">Close</span>'}</button></header>
       <input class="fld search" placeholder="${esc(placeholder)}" autocomplete="off">
       <div class="list"></div>
-      ${multi ? '<footer><button class="btn primary" data-ok>完成</button></footer>' : ''}</div>`;
+      ${multi ? '<footer><button class="btn primary" data-ok>完成 <span class="en">Done</span></button></footer>' : ''}</div>`;
     document.body.appendChild(ov);
     const list = ov.querySelector('.list'), search = ov.querySelector('.search');
     const close = v => { ov.remove(); resolve(v); };
@@ -611,6 +646,62 @@ function pick({title, options, selected = [], multi = false, allowNew = false, n
 
 /* ---------- 表單顯示 ---------- */
 function setBtn(el, text, placeholder){ el.textContent = text || placeholder; el.classList.toggle('empty', !text); }
+// 捲回常用件號：扣掉固定在頂部的標題列高度，按鈕才不會被蓋住
+function backToQuick(){
+  const h = document.querySelector('.top').getBoundingClientRect().height;
+  window.scrollTo({ top: Math.max(0, $('quickBox').getBoundingClientRect().top + window.scrollY - h - 8), behavior: 'smooth' });
+}
+const tempOk = () => tempConfirmedOn === today() || records.some(r => r.date === today());
+function lastOf(part){ return records.filter(r => same(r.part, part)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null; }
+// 常用件號：最近 30 天使用次數排序，資料不足時用內嵌資料的次數；停用的不列
+function quickParts(){
+  const since = Date.now() - 30 * 864e5, cnt = {};
+  records.forEach(r => { if(r.part && Date.parse(r.created_at) >= since) cnt[r.part] = (cnt[r.part] || 0) + 1; });
+  const hist = k => (MASTER.parts[k] && MASTER.parts[k].n) || 0;
+  return Object.entries(M.parts).filter(([, p]) => p.on !== false).map(([k]) => k)
+    .sort((a, b) => (cnt[b] || 0) - (cnt[a] || 0) || hist(b) - hist(a) || a.localeCompare(b)).slice(0, 12);
+}
+function drawQuick(){
+  const box = $('quick'); box.innerHTML = '';
+  quickParts().forEach(code => {
+    const b = document.createElement('button'); b.className = 'qb'; b.setAttribute('aria-pressed', same(code, f.part));
+    b.innerHTML = `${esc(code)}<small>${esc((M.parts[code] && M.parts[code].v) || '')}</small>`;
+    b.onclick = () => choosePart(code);
+    box.appendChild(b);
+  });
+  const o = document.createElement('button'); o.className = 'qb other';
+  o.innerHTML = '其他件號 <small class="en">Other part 🔍</small>';
+  o.onclick = () => $('fPart').onclick();
+  box.appendChild(o);
+}
+// 主劑快捷：該件號最常用的 5 個重量，資料不足時用 6、9、10、12、15
+function mainShortcuts(part){
+  const cnt = new Map();
+  records.filter(r => part && same(r.part, part)).forEach(r => { const v = num(r.main); if(v !== null && v > 0) cnt.set(v, (cnt.get(v) || 0) + 1); });
+  const top = [...cnt.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 5).map(e => e[0]);
+  for(const d of DEFAULT_MAINS){ if(top.length >= 5) break; if(!top.includes(d)) top.push(d); }
+  return top.sort((a, b) => a - b);
+}
+function drawMainChips(){
+  const box = $('mainChips'); box.innerHTML = '<span class="lbl">快捷 <span class="en">Quick</span></span>';
+  mainShortcuts(f.part).forEach(v => {
+    const b = document.createElement('button'); b.className = 'chip'; b.textContent = v; b.setAttribute('aria-pressed', num(f.main) === v);
+    b.onclick = () => { f.main = String(v); applyRatio(); render(); };
+    box.appendChild(b);
+  });
+}
+function drawAuto(){
+  $('fVendor').classList.toggle('auto', auto.has('vendor') && !!f.vendor);
+  $('fLot').classList.toggle('auto', auto.has('lot') && !!f.lot);
+  $('fTotal').classList.toggle('auto', auto.has('total') && !!f.total);
+  $('fModels').classList.toggle('auto', auto.has('models') && f.models.length > 0);
+  $('fColor').classList.toggle('auto', auto.has('color') && !!f.color);
+  $('esdBox').classList.toggle('auto', auto.has('esd') && f.esd);
+  $('tBox').classList.toggle('auto', auto.has('temp'));
+  $('tBox').classList.toggle('need', !tempOk());
+  $('tOk').hidden = tempOk();
+  $('drums').querySelectorAll('.drum').forEach(d => d.classList.toggle('auto', auto.has('drums')));
+}
 function partInfo(){ return (M && M.parts[f.part]) || null; }
 // 件號使用次數：內嵌歷史次數＋平板上的紀錄
 const partUsage = code => ((MASTER.parts[code] && MASTER.parts[code].n) || 0) + records.filter(r => r.part === code).length;
@@ -618,31 +709,31 @@ const partUsage = code => ((MASTER.parts[code] && MASTER.parts[code].n) || 0) + 
 function render(){
   $('fTime').value = f.time;
   $('tVal').textContent = f.temp;
-  setBtn($('fVendor'), f.vendor, '選擇廠商');
+  setBtn($('fVendor'), f.vendor, '選擇廠商 Select vendor');
   $('fVendor').classList.toggle('empty', !f.vendor);
-  setBtn($('fPart'), f.part, '選擇件號');
-  setBtn($('fLot'), f.lot, '選擇批號');
-  setBtn($('fModels'), f.models.join('、'), '選擇車型');
-  setBtn($('fColor'), f.color, '選擇顏色');
+  setBtn($('fPart'), f.part, '其他件號 Other part 🔍');
+  setBtn($('fLot'), f.lot, '選擇批號 Select lot');
+  setBtn($('fModels'), f.models.join('、'), '選擇車型 Select models');
+  setBtn($('fColor'), f.color, '選擇顏色 Select color');
   $('fEsd').checked = f.esd;
   ['Main:main','Solv:solv','Hard:hard','Visc:visc','Gun1:gun1','Gun2:gun2','Total:total','Hb:hb','Lb:lb','AdjNote:adjNote'].forEach(p => { const [k, key] = p.split(':'); $('f'+k).value = f[key]; });
   $('fSolv').classList.toggle('suggested', !touched.solv && f.solv !== '');
   $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== '');
   $('gunBox').hidden = !S.showGun;
   if(f.hb || f.lb || f.adjNote) $('addBox').open = true;
-  drawDrums(); drawImp(); drawSolv(); drawHints();
+  drawDrums(); drawImp(); drawSolv(); drawHints(); drawQuick(); drawMainChips(); drawAuto();
 }
 function drawDrums(){
   const box = $('drums'); box.innerHTML = '';
   const multi = f.drums.length > 1;
   f.drums.forEach((d, i) => {
     const row = document.createElement('div'); row.className = 'drum' + (multi ? '' : ' single');
-    row.innerHTML = `<span class="lbl">第</span><input class="fld" inputmode="numeric" placeholder="桶號 No." aria-label="桶號 ${i+1}" value="${esc(d.no)}">` +
-      `<span class="lbl">桶 / ${esc(f.total || '?')}</span>` +
+    row.innerHTML = `<span class="lbl">第 <span class="en">No.</span></span><input class="fld" inputmode="numeric" placeholder="桶號 No." aria-label="桶號 Drum ${i+1}" value="${esc(d.no)}">` +
+      `<span class="lbl">桶 / ${esc(f.total || '?')} <span class="en">of ${esc(f.total || '?')}</span></span>` +
       (multi ? `<input class="fld" inputmode="decimal" placeholder="該桶用量 KG" aria-label="該桶用量" value="${esc(d.qty)}">` : '') +
       `<button class="x" aria-label="移除這桶" ${f.drums.length === 1 ? 'hidden' : ''}>✕</button>`;
     const ins = row.querySelectorAll('input');
-    ins[0].oninput = e => { d.no = e.target.value.replace(/\D/g, ''); if(d.no !== e.target.value) e.target.value = d.no; drawStock(); };
+    ins[0].oninput = e => { d.no = e.target.value.replace(/\D/g, ''); if(d.no !== e.target.value) e.target.value = d.no; if(auto.delete('drums')) box.querySelectorAll('.drum').forEach(x => x.classList.remove('auto')); drawStock(); };
     if(ins[1]) ins[1].oninput = e => { d.qty = e.target.value; drawStock(); };
     row.querySelector('.x').onclick = () => { f.drums.splice(i, 1); drawDrums(); };
     box.appendChild(row);
@@ -668,13 +759,15 @@ function drawImp(){
 function drawHints(){
   const p = partInfo();
   const rh = $('ratioHint');
-  if(p && (p.rs || p.rh)) rh.textContent = '紫色斜體為依歷史資料的建議量，修改後即以你輸入的為準。' + (p.rs ? ` 溶劑約為主劑的 ${p.rs}` : '') + (p.rh ? `，硬化劑約 ${p.rh}` : '');
+  if(p && (p.rs || p.rh)) rh.innerHTML = '紫色斜體為依標準比例算出的建議量，可修改。' + (p.rs ? ` 溶劑約為主劑的 ${p.rs}` : '') + (p.rh ? `，硬化劑約 ${p.rh}` : '') +
+    ` <span class="en">Suggested by standard ratio, editable.${p.rs ? ' Solvent ≈ ' + p.rs + '×base' : ''}${p.rh ? ', hardener ≈ ' + p.rh + '×base' : ''}</span>`;
   else rh.textContent = '';
   const vh = $('viscHint'), v = num(f.visc);
   vh.className = 'hint'; vh.textContent = '';
   if(p && p.vr){
-    vh.textContent = `歷史範圍 ${p.vr[0]}–${p.vr[1]} 秒`;
-    if(v !== null && (v < p.vr[0] || v > p.vr[1])){ vh.classList.add('warn'); vh.textContent = `超出歷史範圍（${p.vr[0]}–${p.vr[1]}），請確認`; }
+    const lo = p.vr[0] ?? '', hi = p.vr[1] ?? '';
+    vh.innerHTML = `歷史範圍 ${lo}–${hi} 秒 <span class="en">History ${lo}–${hi} sec</span>`;
+    if(v !== null && ((p.vr[0] != null && v < p.vr[0]) || (p.vr[1] != null && v > p.vr[1]))){ vh.classList.add('warn'); vh.innerHTML = `超出歷史範圍（${lo}–${hi}），請確認 <span class="en">Outside history range — please check</span>`; }
   }
 }
 
@@ -686,11 +779,26 @@ function lotOptions(part){
   [...recent, ...fromMaster].forEach(v => { if(!out.some(x => same(x, v))) out.push(v); });
   return out;
 }
+// 選件號：帶入該件號上一筆的廠商、批號、顏色、車型、靜電；桶號與總桶數依批號目前使用中的桶帶入
+// 粘度、阻抗值是實測值，一律不帶入
 function choosePart(code){
   f.part = code; const p = M.parts[code];
   touched = {solv:false, hard:false};
-  if(p){ f.vendor = p.v || f.vendor; f.lot = lotOptions(code)[0] || ''; }
-  setLotDefaults(); applyRatio(); render();
+  auto = new Set([...auto].filter(k => k === 'temp'));
+  const last = lastOf(code);
+  if(last){
+    f.vendor = last.vendor || (p && p.v) || '';
+    f.lot = last.lot || lotOptions(code)[0] || '';
+    f.models = [...(last.models || [])]; f.color = last.color || ''; f.esd = !!last.esd;
+    ['vendor', 'lot', 'models', 'color', 'esd'].forEach(k => auto.add(k));
+  }else{
+    f.vendor = (p && p.v) || f.vendor; f.lot = lotOptions(code)[0] || '';
+    f.models = []; f.color = ''; f.esd = false;
+    auto.add('vendor'); auto.add('lot');
+  }
+  setLotDefaults();
+  if(f.lot){ auto.add('drums'); auto.add('total'); }
+  applyRatio(); render();
 }
 function applyRatio(){
   const p = partInfo(), m = num(f.main);
@@ -701,12 +809,14 @@ function applyRatio(){
 
 /* ---------- 事件 ---------- */
 $('fTime').onchange = e => f.time = e.target.value;
-$('tMinus').onclick = () => { f.temp = Math.max(0, f.temp - 1); $('tVal').textContent = f.temp; };
-$('tPlus').onclick = () => { f.temp = Math.min(60, f.temp + 1); $('tVal').textContent = f.temp; };
+const confirmTemp = async () => { auto.delete('temp'); tempConfirmedOn = today(); await Store.set('tempConfirmedOn', tempConfirmedOn); drawAuto(); };
+$('tMinus').onclick = () => { f.temp = Math.max(0, f.temp - 1); $('tVal').textContent = f.temp; confirmTemp(); };
+$('tPlus').onclick = () => { f.temp = Math.min(60, f.temp + 1); $('tVal').textContent = f.temp; confirmTemp(); };
+$('tOk').onclick = () => confirmTemp();
 const localTag = '<span class="nf">現場新增 New</span>';
 $('fVendor').onclick = async () => {
   const r = await pick({title:'廠商 <span class="en">Vendor</span>', options: M.vendors.map(v => ({value:v})), selected:[f.vendor], allowNew:true, newLabel:'新廠商 New vendor'});
-  if(r){ f.vendor = r[0]; await addLocal('vendor', f.vendor); render(); }
+  if(r){ f.vendor = r[0]; auto.delete('vendor'); await addLocal('vendor', f.vendor); render(); }
 };
 $('fPart').onclick = async () => {
   const opts = Object.entries(M.parts).filter(([, p]) => p.on !== false)
@@ -720,36 +830,37 @@ $('fLot').onclick = async () => {
   const local = new Set((M.lots[f.part] || []).filter(l => l.local).map(l => l.lot));
   const opts = lotOptions(f.part).map(v => ({value:v, subHtml: local.has(v) ? localTag : ''}));
   const r = await pick({title:'塗料批號 <span class="en">Lot No.</span>（最近使用的排在前面）', options: opts, selected:[f.lot], allowNew:true, newLabel:'新批號 New lot'});
-  if(r){ f.lot = r[0]; await addLocal('lot', f.lot, { part: f.part }); setLotDefaults(); render(); }
+  if(r){ f.lot = r[0]; auto.delete('lot'); await addLocal('lot', f.lot, { part: f.part }); setLotDefaults(); auto.add('drums'); auto.add('total'); render(); }
 };
 $('fModels').onclick = async () => {
   const p = partInfo(); const first = p ? p.models : [];
   const ordered = [...first, ...M.models.filter(m => !first.some(x => same(x, m)))];
   const r = await pick({title:'生產車型別 <span class="en">Car models</span>', options: ordered.map(v => ({value:v})), selected:f.models, multi:true, allowNew:true, newLabel:'新增車型 New model'});
-  if(r){ f.models = r; for(const m of r) await addLocal('model', m); render(); }
+  if(r){ f.models = r; auto.delete('models'); for(const m of r) await addLocal('model', m); render(); }
 };
 $('fColor').onclick = async () => {
   const p = partInfo(); const first = p ? p.col : [];
   const ordered = [...first, ...M.colors.filter(c => !first.some(x => same(x, c)))];
   const r = await pick({title:'顏色 <span class="en">Color</span>（此件號常用的排在前面）', options: ordered.map(v => ({value:v})), selected:[f.color], allowNew:true, newLabel:'新顏色 New color'});
-  if(r){ f.color = r[0]; await addLocal('color', f.color); render(); }
+  if(r){ f.color = r[0]; auto.delete('color'); await addLocal('color', f.color); render(); }
 };
 $('btnOp').onclick = () => chooseOp();
-$('fEsd').onchange = e => f.esd = e.target.checked;
+$('fEsd').onchange = e => { f.esd = e.target.checked; auto.delete('esd'); drawAuto(); };
 $('addDrum').onclick = () => {
   const last = drumNo(f.drums[f.drums.length - 1].no);
   if(f.drums.length === 1 && num(f.main) !== null && f.drums[0].qty === '') f.drums[0].qty = f.main;   // 原本單桶的用量帶到第一桶
-  f.drums.push({ no: last ? String(last + 1) : '', qty: '' }); drawDrums();
+  f.drums.push({ no: last ? String(last + 1) : '', qty: '' }); auto.delete('drums'); drawDrums(); drawAuto();
 };
 $('nextDrum').onclick = () => {
   const d = f.drums[f.drums.length - 1], n = drumNo(d.no);
-  d.no = String((n || 0) + 1); drawDrums();
+  d.no = String((n || 0) + 1); auto.delete('drums'); drawDrums(); drawAuto();
 };
-$('fTotal').oninput = e => { f.total = e.target.value.replace(/\D/g, ''); if(f.total !== e.target.value) e.target.value = f.total; drawDrums(); };
+$('fTotal').oninput = e => { f.total = e.target.value.replace(/\D/g, ''); if(f.total !== e.target.value) e.target.value = f.total; auto.delete('total'); drawDrums(); drawAuto(); };
 $('fHb').oninput = e => f.hb = e.target.value;
 $('fLb').oninput = e => f.lb = e.target.value;
 $('fAdjNote').oninput = e => f.adjNote = e.target.value;
 $('fMain').oninput = e => { f.main = e.target.value; applyRatio(); $('fSolv').value = f.solv; $('fHard').value = f.hard; drawStock();
+  $('mainChips').querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', num(f.main) === Number(b.textContent)));
   $('fSolv').classList.toggle('suggested', !touched.solv && f.solv !== ''); $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== ''); };
 $('fSolv').oninput = e => { f.solv = e.target.value; touched.solv = true; e.target.classList.remove('suggested'); };
 $('fHard').oninput = e => { f.hard = e.target.value; touched.hard = true; e.target.classList.remove('suggested'); };
@@ -757,24 +868,27 @@ $('fVisc').oninput = e => { f.visc = e.target.value; drawHints(); };
 $('fGun1').oninput = e => f.gun1 = e.target.value;
 $('fGun2').oninput = e => f.gun2 = e.target.value;
 
-$('btnClear').onclick = () => { f = fresh(); touched = {solv:false, hard:false}; render(); };
+$('btnClear').onclick = () => { f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; render(); };
 $('btnCopy').onclick = () => {
   const last = [...records].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  if(!last){ toast('還沒有可複製的紀錄'); return; }
+  if(!last){ toast('還沒有可複製的紀錄 No record to copy'); return; }
   f = fresh();
   Object.assign(f, {part:last.part, vendor:last.vendor, lot:last.lot, main:last.main, solv:last.solv, hard:last.hard, adj:last.adj,
-    imp:last.imp, models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2});
+    models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2, solvent: last.solvent_type || f.solvent});
+  setLotDefaults();
+  auto = new Set(['temp', 'vendor', 'lot', 'drums', 'total', 'models', 'color', 'esd']);
   touched = {solv:true, hard:true};
-  render(); toast('已帶入上一筆，請填粘度與桶號');
+  render(); toast('已帶入上一筆，請實測粘度、阻抗值並確認桶號 Copied — measure viscosity & resistance, check drum');
 };
 
 $('btnSave').onclick = async () => {
   if(!op){ toast('請先選擇操作人員 Select operator first'); await chooseOp(); if(!op) return; }
   const miss = [];
-  if(!f.part) miss.push('件號'); if(!f.lot) miss.push('批號'); if(num(f.main) === null) miss.push('主劑用量');
-  if(num(f.visc) === null) miss.push('粘度'); if(!f.models.length) miss.push('車型'); if(!f.color) miss.push('顏色');
-  if(!f.solvent) miss.push('溶劑種類');
-  if(miss.length){ toast('還缺：' + miss.join('、')); return; }
+  if(!f.part) miss.push('件號 Part'); if(!f.lot) miss.push('批號 Lot'); if(num(f.main) === null) miss.push('主劑 Base');
+  if(!f.solvent) miss.push('溶劑種類 Solvent type');
+  if(!tempOk()) miss.push('確認今天溫度 Confirm temp.');
+  if(num(f.visc) === null) miss.push('粘度 Viscosity'); if(!f.models.length) miss.push('車型 Car model'); if(!f.color) miss.push('顏色 Color');
+  if(miss.length){ toast('還缺 Missing：' + miss.join('、')); return; }
   const fr = formRecord();
   const rec = { id: uid(), device_id: deviceId, created_at: new Date().toISOString(), date: today(), time: f.time, temp: f.temp,
     vendor: f.vendor, lot: f.lot, part: f.part, drums: fr.drums, total_drums: f.total, main: f.main, solv: f.solv, hard: f.hard, adj: f.adj,
@@ -796,11 +910,11 @@ $('btnSave').onclick = async () => {
   }
   lastTemp = f.temp; await Store.set('lastTemp', lastTemp);
   lastSolvent = f.solvent; await Store.set('lastSolvent', lastSolvent);
-  if(warns.length) setTimeout(() => toast('已儲存，請留意：' + warns.map(w => w.replace(/<[^>]+>.*?<\/span>/g, '').trim()).join('；')), 2300);
+  if(warns.length) setTimeout(() => toast('已儲存，請留意 Saved, note：' + warns.map(w => w.replace(/<[^>]+>.*?<\/span>/g, '').trim()).join('；')), 2300);
   const count = records.filter(r => r.date === today()).length;
-  f = fresh(); touched = {solv:false, hard:false}; render(); drawList();
-  toast(`已儲存（今日第 ${count} 筆）`);
-  window.scrollTo({top:0, behavior:'smooth'});
+  f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; render(); drawList();
+  toast(`已儲存（今日第 ${count} 筆）Saved (#${count} today)`);
+  backToQuick();   // 回到選件號，操作人員保留
 };
 
 /* ---------- 清單與上傳 ---------- */
@@ -808,22 +922,23 @@ function fullColor(r){ return (r.esd ? '靜電' : '') + r.color; }
 function drawList(){
   const pend = records.filter(r => !r.synced);
   const td = records.filter(r => r.date === today());
-  $('todayCount').textContent = `今日 ${td.length} 筆`;
-  const sp = $('syncPill'); sp.className = 'pill ' + (pend.length ? 'pending' : 'clear'); sp.textContent = pend.length ? `${pend.length} 筆待上傳` : '全部已上傳';
-  $('btnSync').textContent = pend.length ? `上傳（${pend.length}）` : '上傳';
+  $('todayCount').innerHTML = `今日 ${td.length} 筆 <span class="en">Today ${td.length}</span>`;
+  const sp = $('syncPill'); sp.className = 'pill ' + (pend.length ? 'pending' : 'clear');
+  sp.innerHTML = pend.length ? `${pend.length} 筆待上傳 <span class="en">${pend.length} pending</span>` : '全部已上傳 <span class="en">All uploaded</span>';
+  $('btnSync').innerHTML = pend.length ? `上傳（${pend.length}）<span class="en">Upload</span>` : '上傳 <span class="en">Upload</span>';
   $('tabToday').setAttribute('aria-pressed', tab === 'today'); $('tabPending').setAttribute('aria-pressed', tab === 'pending');
   const show = (tab === 'today' ? td : pend).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
   const box = $('recList'); box.innerHTML = '';
-  if(!show.length){ box.innerHTML = `<div class="empty-note">${tab === 'today' ? '今天還沒有紀錄，從左邊開始填寫。' : '沒有待上傳的紀錄。'}</div>`; return; }
+  if(!show.length){ box.innerHTML = `<div class="empty-note">${tab === 'today' ? '今天還沒有紀錄，從常用件號開始填寫。<br><span class="en">No records today — start by tapping a part.</span>' : '沒有待上傳的紀錄。<br><span class="en">No pending records.</span>'}</div>`; return; }
   show.forEach(r => {
     const d = document.createElement('div'); d.className = 'rec' + (r.anomaly_items ? ' abn' : '');
     const tot = num(r.total_drums);
     const drum = r.drums.length ? ` ・ 桶 ${r.drums.map(x => x.no + (tot ? '/' + tot : '')).join('、')}` : '';
-    d.innerHTML = `<span class="t">${esc(r.time)}</span><span class="m">${esc(r.part)} ${esc(fullColor(r))}</span><span class="st ${r.synced ? 'd' : 'p'}">${r.synced ? '已上傳' : '未上傳'}</span>
-      <span class="s">${esc(r.vendor)} ${esc(r.lot)}${esc(drum)} ・ 粘度 ${esc(r.visc)}${r.imp !== '' ? ' ・ 阻抗 ' + esc(r.imp) : ''} ・ ${esc(r.models.join('、'))}${r.solvent_type ? ' ・ ' + esc(r.solvent_type) : ''}${r.operator_id ? ' ・ 👤 ' + esc(r.operator_id + ' ' + (r.operator_name || '')) : ''}</span>
+    d.innerHTML = `<span class="t">${esc(r.time)}</span><span class="m">${esc(r.part)} ${esc(fullColor(r))}</span><span class="st ${r.synced ? 'd' : 'p'}">${r.synced ? '已上傳 <span class="en">Uploaded</span>' : '未上傳 <span class="en">Pending</span>'}</span>
+      <span class="s">${esc(r.vendor)} ${esc(r.lot)}${esc(drum)} ・ 粘度 Visc. ${esc(r.visc)}${r.imp !== '' ? ' ・ 阻抗 Res. ' + esc(r.imp) : ''} ・ ${esc(r.models.join('、'))}${r.solvent_type ? ' ・ ' + esc(r.solvent_type) : ''}${r.operator_id ? ' ・ 👤 ' + esc(r.operator_id + ' ' + (r.operator_name || '')) : ''}</span>
       ${r.anomaly_items ? `<span class="abn-l">⚠ 異常 <span class="en">Abnormal</span>：${esc(r.anomaly_items)} ・ ${esc(r.anomaly_reason)}</span>` : ''}`;
-    if(!r.synced && !uploading){ const del = document.createElement('button'); del.className = 'btn small danger'; del.textContent = '刪除'; del.style.gridColumn = '2'; del.style.justifySelf = 'start';
-      del.onclick = async () => { if(confirm('刪除這筆未上傳的紀錄？')){ await Store.del(r.id); records = records.filter(x => x.id !== r.id); drawList(); } }; d.appendChild(del); }
+    if(!r.synced && !uploading){ const del = document.createElement('button'); del.className = 'btn small danger'; del.innerHTML = '刪除 <span class="en">Delete</span>'; del.style.gridColumn = '2'; del.style.justifySelf = 'start';
+      del.onclick = async () => { if(confirm('刪除這筆未上傳的紀錄？\nDelete this pending record?')){ await Store.del(r.id); records = records.filter(x => x.id !== r.id); drawList(); } }; d.appendChild(del); }
     box.appendChild(d);
   });
 }
@@ -964,7 +1079,7 @@ $('btnSync').onclick = () => {
     <div class="list"><p>目前有 <b>${pend.length}</b> 筆待上傳、共 ${records.length} 筆紀錄。<br><span class="en">${pend.length} pending of ${records.length} records.</span></p>
     <p class="note">按一次會依序：上傳紀錄 → 新增現場新增的主檔 → 下載最新主檔與員工名單。沒有待上傳紀錄時也可以按，當作更新資料。伺服器確認收到才標記「已上傳」，失敗的留著下次再傳，重複送出不會產生重複資料。<br>
       <span class="en">One tap: upload records → add new master items → download latest master data and roster. Works with no pending records too.</span></p>
-    <p class="note">${SM ? `資料更新於 ${fmtTime(SM.at)}` : '尚未下載過主檔，目前使用內建資料'}・員工名單 ${roster ? `${roster.list.length} 人，更新於 ${fmtTime(roster.at)}` : '尚未下載'}</p>
+    <p class="note">${SM ? `資料更新於 ${fmtTime(SM.at)} <span class="en">Data updated</span>` : '尚未下載過主檔，目前使用內建資料 <span class="en">Using built-in data</span>'}・員工名單 ${roster ? `${roster.list.length} 人，更新於 ${fmtTime(roster.at)} <span class="en">Roster: ${roster.list.length}</span>` : '尚未下載 <span class="en">Roster not downloaded</span>'}</p>
     <div class="up-status" data-st>${why}</div>
     <div class="grid"><button class="btn primary" data-up ${canUp ? '' : 'disabled'}>${pend.length ? `上傳 ${pend.length} 筆並更新資料` : '更新資料'} <span class="en">${pend.length ? 'Upload &amp; sync' : 'Sync data'}</span></button>
     <button class="btn" data-csv>下載全部紀錄（Excel 可開的 CSV）<span class="en">Download CSV</span></button>
@@ -1011,6 +1126,21 @@ function drawNet(){
 window.addEventListener('online', drawNet);
 window.addEventListener('offline', drawNet);
 
+/* ---------- 說明（內嵌在頁面，離線也能看） ---------- */
+$('btnHelp').onclick = () => {
+  const ov = document.createElement('div'); ov.className = 'ov';
+  ov.innerHTML = `<div class="sheet help" role="dialog" aria-label="說明 Help"><header><h3>說明 <span class="en">Help</span></h3><button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
+    <div class="list"><ol>
+      <li>點頂部 👤 選操作人員（找不到工號也可直接輸入），之後會記住。<span class="en">Tap 👤 at the top to pick the operator (you may type an ID not in the list). It is remembered.</span></li>
+      <li>點常用件號或「其他件號」。廠商、批號、桶號、顏色、車型會依上一筆自動帶入（紫色斜體），可修改；用完一桶按「換下一桶」。<span class="en">Tap a frequent part or "Other part". Vendor, lot, drum, color and models are filled from the last entry (purple italic) and can be changed. Tap "Next drum" when a drum is finished.</span></li>
+      <li>輸入主劑（可點快捷重量），溶劑與硬化劑依標準比例自動算出；選溶劑種類，有加調整劑再展開「＋調整劑」。<span class="en">Enter the base weight (or tap a quick weight); solvent and hardener are calculated by the standard ratio. Pick the solvent type; open "Additives" only if you added any.</span></li>
+      <li>實測粘度、阻抗值（不會自動帶入），每天第一筆確認塗料溫度，選車型、顏色後按「儲存這筆」。超出標準時須選異常原因。<span class="en">Measure viscosity and resistance (never auto-filled), confirm paint temperature for the first entry of the day, pick models and color, then tap "Save". If a value is out of standard, choose a reason.</span></li>
+      <li>沒有網路也能記錄，資料存在平板上。回到有網路的地方按「上傳」，會上傳紀錄並更新主檔、員工名單與異常規則。<span class="en">Works offline; records stay on this tablet. When online, tap "Upload" to send records and refresh master data, roster and rules.</span></li>
+    </ol></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('[data-x]').onclick = () => ov.remove(); ov.onclick = e => { if(e.target === ov) ov.remove(); };
+};
+
 /* ---------- 設定 ---------- */
 $('btnSet').onclick = () => {
   const ov = document.createElement('div'); ov.className = 'ov';
@@ -1019,7 +1149,7 @@ $('btnSet').onclick = () => {
     <div class="list">
       <p class="note">件號、批號、廠商、車型、顏色改在 Google Sheet「塗料主檔」「批號主檔」「下拉選單」維護，按「上傳」時下載到平板。<br><span class="en">Master data is maintained in the Google Sheet and downloaded when you tap Upload.</span></p>
       ${ta('sImp','阻抗值選項 <span class="en">Resistance options</span>',S.imp)}
-      <div class="chk"><input type="checkbox" id="sGun" ${S.showGun ? 'checked' : ''}><label for="sGun">顯示「噴槍圈數設定」欄位</label></div>
+      <div class="chk"><input type="checkbox" id="sGun" ${S.showGun ? 'checked' : ''}><label for="sGun">顯示「噴槍圈數設定」欄位 <span class="en">Show spray gun turns</span></label></div>
       <div class="chk"><input type="checkbox" id="sDark" ${document.documentElement.dataset.theme === 'dark' ? 'checked' : ''}><label for="sDark">深色畫面 <span class="en">Dark mode</span></label></div>
     </div>
     <footer><button class="btn" data-reset>還原預設 <span class="en">Reset</span></button><button class="btn primary" data-ok>儲存設定 <span class="en">Save</span></button></footer></div>`;
@@ -1034,7 +1164,7 @@ $('btnSet').onclick = () => {
     close(); render(); toast('設定已儲存 Saved');
   };
   ov.querySelector('[data-reset]').onclick = async () => {
-    if(!confirm('把欄位設定還原為預設？（不會刪除任何紀錄）')) return;
+    if(!confirm('把欄位設定還原為預設？（不會刪除任何紀錄）\nReset settings? (No records are deleted)')) return;
     S = {...DEF_SET}; await Store.set('settings', S); close(); render();
   };
 };
@@ -1042,7 +1172,7 @@ $('btnSet').onclick = () => {
 /* ---------- 啟動 ---------- */
 (async function init(){
   const ok = await Store.init();
-  if(!ok){ const b = $('banner'); b.hidden = false; b.textContent = '這個瀏覽器無法永久儲存資料，關閉頁面後紀錄會消失。請改用 Chrome 直接開啟。'; }
+  if(!ok){ const b = $('banner'); b.hidden = false; b.textContent = '這個瀏覽器無法永久儲存資料，關閉頁面後紀錄會消失。請改用 Chrome 直接開啟。 This browser cannot store data permanently — please open in Chrome.'; }
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   const th = await Store.get('theme'); if(th) document.documentElement.dataset.theme = th;
   lastTemp = (await Store.get('lastTemp')) || 20;
@@ -1051,6 +1181,7 @@ $('btnSet').onclick = () => {
   SM = (await Store.get('master')) || null;
   LM = { parts: {}, lots: [], totals: [], vendors: [], models: [], colors: [], ...((await Store.get('localMaster')) || {}) };
   lastSolvent = (await Store.get('lastSolvent')) || '';
+  tempConfirmedOn = (await Store.get('tempConfirmedOn')) || '';
   roster = (await Store.get('roster')) || null;
   op = (await Store.get('operator')) || null;
   recentOps = (await Store.get('recentOps')) || [];
@@ -1076,7 +1207,7 @@ $('btnSet').onclick = () => {
     }
     await Store.set('recordsMasterMigrated', true);
   }
-  f = fresh(); render(); drawList(); drawNet(); drawOp(); drawData();
+  f = fresh(); auto = new Set(['temp']); render(); drawList(); drawNet(); drawOp(); drawData();
   if(!op) chooseOp();
 })();
 
