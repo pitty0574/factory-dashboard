@@ -155,6 +155,21 @@
   }
   .hidden { display: none !important; }
 
+  /* 平板（Galaxy Tab 直放 / 橫放）：放寬版面、表頭 4 欄、明細 2～3 欄；手機（< 768px）維持原單欄 */
+  @media (min-width: 768px) {
+    .wrap, header .hdr-inner { width: 96%; max-width: 1100px; margin-left: auto; margin-right: auto; }
+    /* 頂部列內容與下方表單同寬，「上傳」按鈕不再被推到螢幕最右緣 */
+    header { padding-left: 0; padding-right: 0; }
+    header .hdr-inner { padding: 0 12px; }
+    .grid2 { grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)); }  /* 日期欄稍寬，直放時日期不被日曆圖示蓋住 */
+    .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+    .detail-grid > .field { margin-bottom: 0; }
+  }
+  @media (min-width: 1024px) {
+    .detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .detail-grid > .field-note { grid-column: span 2; }
+  }
+
   /* ── 智慧搜尋 Combobox（車型 / 件號 / 車色），操作手感同射出日報 ── */
   .combobox { position: relative; }
   .combobox input { padding-right: 48px; }
@@ -248,6 +263,7 @@
 </head>
 <body>
 <header>
+ <div class="hdr-inner">
   <div class="hdr-row">
     <h1 class="page-title">部件報廢申請</h1>
     <button type="button" class="theme-btn" id="themeBtn" title="切換深淺色">☀</button>
@@ -259,6 +275,7 @@
   </div>
   <div class="opt-time" id="optTime"></div>
   <div id="syncMsg" class="msg hidden"></div>
+ </div>
 </header>
 
 <div class="wrap">
@@ -291,6 +308,7 @@
   <section class="panel">
     <h2 class="panel-title">明細</h2>
 
+    <div class="detail-grid">
     <div class="field">
       <label for="car">車型<span class="req">*</span></label>
       <div class="combobox">
@@ -343,9 +361,10 @@
         <div class="combo-dropdown" id="combo-respUnit-list" role="listbox"></div>
       </div>
     </div>
-    <div class="field">
+    <div class="field field-note">
       <label for="note">備註<span class="hint">（選填）</span></label>
       <input type="text" id="note" autocomplete="off">
+    </div>
     </div>
 
     <button type="button" class="submit-btn" id="submitBtn">送出</button>
