@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>調漆紀錄表</title>
+<meta name="theme-color" content="#0f5c8c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="調漆紀錄">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#eef1f3; --surface:#ffffff; --ink:#1b2733; --ink2:#5a6874; --line:#d3d9de;
+  --accent:#0f5c8c; --accent-ink:#ffffff; --warn:#a35200; --warn-bg:#fff2e0;
+  --ok:#2b7a4b; --ok-bg:#e3f3ea; --sug:#7a4fb0;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#12181e; --surface:#1c252e; --ink:#e8edf1; --ink2:#9aa8b4; --line:#33414d;
+    --accent:#5fb0e6; --accent-ink:#0b1a24; --warn:#f0b060; --warn-bg:#3a2c16;
+    --ok:#6cc790; --ok-bg:#183424; --sug:#b99be0;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12181e; --surface:#1c252e; --ink:#e8edf1; --ink2:#9aa8b4; --line:#33414d;
+  --accent:#5fb0e6; --accent-ink:#0b1a24; --warn:#f0b060; --warn-bg:#3a2c16;
+  --ok:#6cc790; --ok-bg:#183424; --sug:#b99be0;
+}
+*{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);
+  font:18px/1.45 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  -webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit}
+.top{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--surface);
+  border-bottom:1px solid var(--line);position:sticky;top:env(safe-area-inset-top,0px);z-index:5;flex-wrap:wrap}
+.top h1{font-size:20px;margin:0;font-weight:700;flex:1 1 auto}
+.pill{border-radius:999px;padding:6px 14px;font-size:16px;border:1px solid var(--line);background:var(--bg);white-space:nowrap}
+.pill.pending{background:var(--warn-bg);color:var(--warn);border-color:transparent;font-weight:600}
+.pill.clear{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+.pill.online{color:var(--ok)}
+.pill.offline{background:var(--warn-bg);color:var(--warn);border-color:transparent;font-weight:600}
+.btn{min-height:52px;padding:0 20px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);
+  font-weight:600;cursor:pointer}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.small{min-height:44px;padding:0 14px;font-size:16px}
+.btn.danger{color:var(--warn)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;padding:16px;max-width:1280px;margin:0 auto}
+@media (max-width:820px){.wrap{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.panel h2{font-size:17px;margin:0 0 12px;color:var(--ink2);font-weight:600}
+.grid{display:grid;gap:12px}
+.g2{grid-template-columns:1fr 1fr}
+.g3{grid-template-columns:1fr 1fr 1fr}
+.grid>*{min-width:0}
+@media (max-width:560px){.g3{grid-template-columns:1fr}}  /* 手機直放：三欄放不下溫度步進器，避免水平捲軸 */
+label.f{display:block;font-size:16px;color:var(--ink2);margin-bottom:4px}
+.fld{min-height:56px;width:100%;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);
+  padding:8px 14px;font-size:20px;color:var(--ink);text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px}
+input.fld{display:block}
+.fld.empty{color:var(--ink2);font-size:18px}
+.fld.suggested{color:var(--sug);font-style:italic}
+.fld .chev{color:var(--ink2);font-size:16px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:52px;min-width:64px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);
+  background:var(--bg);font-size:20px;font-weight:600;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.stepper{display:flex;gap:8px;align-items:stretch}
+.stepper .chip{min-width:56px}
+.stepper output{flex:1;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;
+  border:1.5px solid var(--line);border-radius:12px;background:var(--bg);min-height:52px}
+.hint{font-size:16px;color:var(--ink2);margin-top:4px;min-height:22px}
+.hint.warn{color:var(--warn);font-weight:600}
+.drum{display:grid;grid-template-columns:1fr 1fr 48px;gap:8px;margin-bottom:8px;align-items:center}
+.drum.single{grid-template-columns:1fr 48px}
+.x{min-height:48px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);font-size:20px;cursor:pointer}
+.actions{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
+.actions .primary{flex:1 1 220px;min-height:64px;font-size:22px}
+details summary{cursor:pointer;color:var(--ink2);padding:8px 0;min-height:44px;display:flex;align-items:center}
+.rec{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.rec:last-child{border-bottom:0}
+.rec .t{font-weight:700;font-variant-numeric:tabular-nums}
+.rec .m{font-weight:600}
+.rec .s{grid-column:2;font-size:16px;color:var(--ink2)}
+.rec .st{font-size:16px;padding:2px 10px;border-radius:999px}
+.st.p{background:var(--warn-bg);color:var(--warn)} .st.d{background:var(--ok-bg);color:var(--ok)}
+.tabs{display:flex;gap:8px;margin-bottom:8px}
+.empty-note{color:var(--ink2);padding:20px 0;text-align:center}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));
+  background:var(--ink);color:var(--bg);padding:14px 22px;border-radius:12px;z-index:30;font-weight:600;
+  max-width:90vw;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+.banner{background:var(--warn-bg);color:var(--warn);padding:10px 16px;font-size:16px;font-weight:600}
+/* picker sheet */
+.ov{position:fixed;inset:0;background:rgba(10,18,26,.55);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:720px;max-height:88vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;
+  padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (min-height:700px) and (min-width:900px){.ov{align-items:center}.sheet{border-radius:18px}}
+.sheet header{display:flex;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.sheet header h3{margin:0;flex:1;font-size:19px}
+.sheet .search{margin:10px 16px 6px;width:calc(100% - 32px)}
+.sheet .list{overflow:auto;padding:4px 16px 12px;flex:1}
+.opt{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:56px;padding:8px 12px;
+  border:0;border-bottom:1px solid var(--line);background:none;text-align:left;font-size:20px;cursor:pointer}
+.opt small{color:var(--ink2);font-size:16px}
+.opt[aria-pressed="true"]{background:var(--ok-bg);font-weight:700}
+.opt.new{color:var(--accent);font-weight:700}
+.sheet footer{padding:10px 16px;border-top:1px solid var(--line);display:flex;gap:10px}
+.sheet footer .btn{flex:1}
+.set-block{margin-bottom:14px}
+textarea.fld{display:block;min-height:110px;font-size:17px;line-height:1.5;font-family:inherit}
+.chk{display:flex;align-items:center;gap:10px;min-height:48px;font-size:18px}
+.chk input{width:26px;height:26px}
+p.note{font-size:16px;color:var(--ink2);margin:6px 0}
+.up-status{font-size:18px;font-weight:600;margin:10px 0;min-height:26px}
+.up-status.bad{color:var(--warn)} .up-status.good{color:var(--ok)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+</style>
+</head>
+<body>
+<div id="banner" class="banner" hidden></div>
+<div class="top">
+  <h1>調漆紀錄表</h1>
+  <span class="pill" id="netPill"></span>
+  <span class="pill" id="todayCount"></span>
+  <span class="pill" id="syncPill"></span>
+  <button class="btn small" id="btnSync">上傳</button>
+  <button class="btn small" id="btnSet">設定</button>
+</div>
+
+<div class="wrap">
+  <section class="panel" aria-label="新增紀錄">
+    <div class="grid g3" style="margin-bottom:12px">
+      <div><label class="f" for="fTime">調漆時間</label><input class="fld" id="fTime" type="time"></div>
+      <div><label class="f">塗料溫度 (℃)</label>
+        <div class="stepper"><button class="chip" id="tMinus" aria-label="溫度減一">−</button><output id="tVal">20</output><button class="chip" id="tPlus" aria-label="溫度加一">＋</button></div></div>
+      <div><label class="f">廠商</label><button class="fld" id="fVendor"></button></div>
+    </div>
+
+    <div class="grid g2" style="margin-bottom:12px">
+      <div><label class="f">塗料件號</label><button class="fld empty" id="fPart">選擇件號</button></div>
+      <div><label class="f">塗料批號</label><button class="fld empty" id="fLot">選擇批號</button></div>
+    </div>
+
+    <div style="margin-bottom:12px">
+      <label class="f">桶號</label>
+      <div id="drums"></div>
+      <button class="btn small" id="addDrum">＋ 加一桶</button>
+    </div>
+
+    <div class="grid g3" id="amounts" style="margin-bottom:4px">
+      <div><label class="f" for="fMain">主劑 (KG)</label><input class="fld" id="fMain" inputmode="decimal" autocomplete="off"></div>
+      <div><label class="f" for="fSolv">溶劑 (KG)</label><input class="fld" id="fSolv" inputmode="decimal" autocomplete="off"></div>
+      <div><label class="f" for="fHard">硬化劑 (KG)</label><input class="fld" id="fHard" inputmode="decimal" autocomplete="off"></div>
+      <div id="adjBox" hidden><label class="f" for="fAdj">調整劑 (KG)</label><input class="fld" id="fAdj" inputmode="decimal" autocomplete="off"></div>
+    </div>
+    <div class="hint" id="ratioHint"></div>
+
+    <div class="grid g2" style="margin:8px 0 12px">
+      <div><label class="f" for="fVisc">粘度 (秒)</label><input class="fld" id="fVisc" inputmode="decimal" autocomplete="off" placeholder="例 12.5"><div class="hint" id="viscHint"></div></div>
+      <div><label class="f">阻抗值 (MΩ)</label><div class="chips" id="impChips"></div></div>
+    </div>
+
+    <div class="grid g2" style="margin-bottom:8px">
+      <div><label class="f">生產車型別（可複選）</label><button class="fld empty" id="fModels">選擇車型</button></div>
+      <div><label class="f">顏色</label><button class="fld empty" id="fColor">選擇顏色</button></div>
+    </div>
+    <div class="chk"><input type="checkbox" id="fEsd"><label for="fEsd">靜電噴塗（原表寫「電」或「靜電」）</label></div>
+
+    <details id="gunBox" hidden>
+      <summary>噴槍圈數設定（選填）</summary>
+      <div class="grid g2">
+        <div><label class="f" for="fGun1">第一支</label><input class="fld" id="fGun1" inputmode="decimal"></div>
+        <div><label class="f" for="fGun2">第二支</label><input class="fld" id="fGun2" inputmode="decimal"></div>
+      </div>
+    </details>
+
+    <div class="actions">
+      <button class="btn primary" id="btnSave">儲存這筆</button>
+      <button class="btn" id="btnCopy">複製上一筆</button>
+      <button class="btn" id="btnClear">清空</button>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="紀錄清單">
+    <h2>紀錄清單</h2>
+    <div class="tabs">
+      <button class="chip" id="tabToday" aria-pressed="true">今日</button>
+      <button class="chip" id="tabPending" aria-pressed="false">未上傳</button>
+    </div>
+    <div id="recList"></div>
+  </section>
+</div>
+
+<script>
+const MASTER = {"parts":{"C24-TP001":{"v":"華山","n":290,"lots":["115N0120","114N1361","114N1226","113N11486","113N1486","113N1324","113N1240","113N1208"],"rs":0.2,"rh":null,"vr":[11.4,15.5],"col":["金油","BKAD"]},"C11-8PA04H":{"v":"華山","n":215,"lots":["H11503-72","115N0242","115N0197","115N0122","115N0074","114N1282","114N1362","114N1280"],"rs":0.067,"rh":null,"vr":[10.1,12.2],"col":["深灰","淺灰","金油"]},"C23-8PA06":{"v":"健裕","n":205,"lots":["H11502295","H11501398","H11501009","H11408138","H11411367","H11411361","H11401030","H11307194"],"rs":0.1,"rh":null,"vr":[12.2,19.8],"col":["金油"]},"C11-8P886H":{"v":"華山","n":178,"lots":["115N0074","115N0107","115N0407","114N1302","113N1262","113N1362","113N1240"],"rs":0.47,"rh":null,"vr":[11.1,14.2],"col":["PZ","小豆豆PZ","深灰"]},"C11-8PA04":{"v":"健裕","n":170,"lots":["H11503072","H11502285","H11501468","115N0074","H11501062","H11412066","H11412232","H11312102"],"rs":0.4,"rh":null,"vr":[10.1,14.3],"col":["深灰","46V"]},"C11-8PA05H":{"v":"華山","n":92,"lots":["115N0117","115N0033","114N1182","114N1282","114N1197","113N1501","113N1448","113N1313"],"rs":0.067,"rh":null,"vr":[10.1,12.1],"col":["淺灰","深灰","235"]},"C12-8PA62H":{"v":"華山","n":52,"lots":["114N1055","113N1188"],"rs":0.32,"rh":null,"vr":[12.4,16.3],"col":["235"]},"C11-8P683E":{"v":"健裕","n":50,"lots":["H11501028","H11411173","H11501008","H11409387","H11307068","H11311194","H11306176"],"rs":0.25,"rh":null,"vr":[10.8,13.2],"col":["WH","WL","YF"]},"C12-8PA50E":{"v":"健裕","n":48,"lots":["H11501399","H11411391","H11411392","H11407055","H11306279"],"rs":0.25,"rh":null,"vr":[10.9,12.7],"col":["WL","WC","JR"]},"C12-8PA58E":{"v":"健裕","n":46,"lots":["H11412301","H11407298","H11409386","H11310302","H11307284"],"rs":0.4,"rh":null,"vr":[10.7,14.2],"col":["EW","墊EW"]},"C12-8PA96E":{"v":"健裕","n":36,"lots":["H11411130","H11411391","H11409264","H11312298","H11311195","H11310061"],"rs":0.301,"rh":null,"vr":[10.6,13.3],"col":["JR","42M"]},"C24-TP017":{"v":"敦陽","n":36,"lots":["CZ20663000","CZ00663000","TR-266"],"rs":0.2,"rh":0.25,"vr":[10.3,12.5],"col":["金油"]},"C11-8P599E":{"v":"健裕","n":32,"lots":["H11501081","H11409318","H11309205","H11311029","H11309025"],"rs":0.4,"rh":null,"vr":[10.4,13.6],"col":["KS","深灰"]},"C21-TP006":{"v":"敦陽","n":31,"lots":["PZ2023000","PZ2423000","PZ0123000","PZ20123000","PZ2011300","R-241"],"rs":0.4,"rh":0.143,"vr":[9.6,12.6],"col":["ABS灰","ABS底"]},"C24-TP005":{"v":"健裕","n":30,"lots":["H11311268","H11304685","H11310008","113N1324","H11307048"],"rs":0.1,"rh":0.333,"vr":[11.5,15.8],"col":["金油"]},"C24-TP015E":{"v":"健裕","n":25,"lots":["H11410178","H11412005","H11307414","H11310926","H11310374","H11309026"],"rs":0.2,"rh":null,"vr":[11.4,16.2],"col":["消光金油","消光黑","消光金油電"]},"C21-8S030":{"v":"健裕","n":24,"lots":["H11411174","H11411124","H11411364","H11312333","H11311282","H11311083","H11301015","H11309396"],"rs":0.401,"rh":0.167,"vr":[10.8,13.4],"col":["鋼琴黑","鋼烤"]},"C21-TP257E":{"v":"健裕","n":22,"lots":["H11412300","H11411226","H11410203","H11303135"],"rs":0.4,"rh":null,"vr":[10.9,13.4],"col":["DA","PA"]},"C11-TP244":{"v":"健裕","n":19,"lots":["H11412187","H11406075","H11411146","H11310013","H11309232","H11309222"],"rs":0.4,"rh":0.1,"vr":[10.9,14.6],"col":["ABS灰","ABS淺灰","ABS深灰"]},"C11-TP274":{"v":"健裕","n":18,"lots":["H11501476","H11500476","H11412248","H11411073","H11309441","H11308093","H11305231"],"rs":0.4,"rh":null,"vr":[10.1,17.0],"col":["深灰","PP深灰","PP灰"]},"C12-8PA60H":{"v":"華山","n":14,"lots":["113N1505","113N1159","113N1069"],"rs":0.43,"rh":null,"vr":[12.4,15.6],"col":["6BL","BB"]},"C11-TP203":{"v":"健裕","n":13,"lots":["H11501475","H11405477","H11412233","H11410114","H11307371","H11309215","H1131280","H11309272"],"rs":0.25,"rh":null,"vr":[10.5,14.4],"col":["超白底","PP灰","白底","淺灰","PP","PP深灰"]},"C11-8P927":{"v":"敦陽","n":13,"lots":["ML10993000","MH0993000","R-160HS","MC10993000"],"rs":0.4,"rh":null,"vr":[11.1,13.7],"col":["089 M/B","1K3","089MB"]},"C12-8PB15E":{"v":"華山","n":13,"lots":["114T1299"],"rs":0.43,"rh":null,"vr":[13.2,16.7],"col":["JW"]},"C12-8PA76E":{"v":"健裕","n":12,"lots":["H11407473","H11407471","H11311240","H11307346"],"rs":0.4,"rh":null,"vr":[11.0,13.8],"col":["YX"]},"C11-TP245":{"v":"健裕","n":12,"lots":["H11410115","H11411379","H11310014","H11211435"],"rs":0.21,"rh":0.1,"vr":[10.9,14.7],"col":["ABS深灰"]},"C21-8P856E":{"v":"健裕","n":11,"lots":["H11407467","H11411011","H11305229","H11308181"],"rs":0.4,"rh":null,"vr":[11.0,13.9],"col":["消光黑","消光黑電","消光灰"]},"C11-8P928":{"v":"敦陽","n":11,"lots":["ED21093000","R-241MB","ED2109300"],"rs":0.25,"rh":0.07,"vr":[9.5,12.5],"col":["089 C/B","089CB"]},"C12-8PA66E":{"v":"健裕","n":11,"lots":["111T0842","H11406232","H11309174"],"rs":0.402,"rh":null,"vr":[11.3,14.1],"col":["HM","BNBL"]},"C12-8PA93E":{"v":"健裕","n":10,"lots":["H11411216","H11311098","H11307344"],"rs":0.4,"rh":null,"vr":[10.9,13.6],"col":["41W"]},"C11-8P683":{"v":"健裕","n":10,"lots":["H11307068"],"rs":0.2,"rh":0.2,"vr":[11.7,14.4],"col":["WH"]},"C11-8P915":{"v":"敦陽","n":10,"lots":["ML10673000","ML10993000","ML10373000","R-160HS"],"rs":0.403,"rh":null,"vr":[11.3,13.9],"col":["1F7","1FT"]},"C11-8P292E":{"v":"健裕","n":10,"lots":["H11410166","H11410186","H11307292"],"rs":0.401,"rh":null,"vr":[10.6,14.8],"col":["BB"]},"C11-8P913":{"v":"敦陽","n":10,"lots":["ML10103000","R-160HS","EL10093000"],"rs":0.4,"rh":null,"vr":[11.0,13.7],"col":["040","209","40"]},"C12-8PA64H":{"v":"華山","n":9,"lots":["114N1172","114N0665","113N0526","113N0516"],"rs":0.431,"rh":null,"vr":[13.3,15.5],"col":["BKAD","235","BAKD"]},"C12-8PA64EH":{"v":"華山","n":8,"lots":["113T1419","113N1287","113N1087"],"rs":0.43,"rh":null,"vr":[11.3,14.0],"col":["19X9"]},"C12-8PA78EH":{"v":"華山","n":8,"lots":["113T1454","113T1419"],"rs":0.431,"rh":null,"vr":[11.9,13.5],"col":["19X9底","19X9-1","19X9"]},"C12-8PA52E":{"v":"健裕","n":7,"lots":["H11409262","H11308186"],"rs":0.4,"rh":null,"vr":[11.0,14.2],"col":["JO"]},"C12-8PA24":{"v":"健裕","n":6,"lots":["H11501228","H11211157","H11310282","H11304039"],"rs":0.25,"rh":null,"vr":[11.4,16.0],"col":["25D","25D-1","25D①","26D"]},"C23-8PA01E":{"v":"健裕","n":6,"lots":["H11501223","H11412016","H11311099","H11304043"],"rs":0.105,"rh":0.333,"vr":[10.2,14.2],"col":["46V紅金油","紅金油"]},"C11-8P910":{"v":"敦陽","n":6,"lots":["ML10673000","R-160HS","MC10673000"],"rs":0.4,"rh":null,"vr":[11.5,13.9],"col":["1G3"]},"C12-8PA83EH":{"v":"華山","n":6,"lots":["113T0624","113T0869"],"rs":0.432,"rh":null,"vr":[13.0,15.2],"col":["22V8"]},"C12-8PA87EH":{"v":"華山","n":5,"lots":["113T0622","113T0662"],"rs":0.43,"rh":null,"vr":null,"col":["19X8"]},"C12-8PB07E":{"v":"華山","n":5,"lots":["114T1249","114T0679"],"rs":0.32,"rh":null,"vr":null,"col":["CH","CG"]},"C21-8PA05E":{"v":"健裕","n":5,"lots":["H11410185"],"rs":0.4,"rh":null,"vr":null,"col":["UA"]},"C23-8PA02E":{"v":"健裕","n":5,"lots":["H11411217"],"rs":0.1,"rh":0.333,"vr":null,"col":["黑金油","46G黑金油"]},"C11-8P691":{"v":"健裕","n":4,"lots":["H11411173","H11310281"],"rs":0.251,"rh":null,"vr":null,"col":["YF"]},"C12-8PA28":{"v":"健裕","n":4,"lots":["H11403033","H11304040","H11211158"],"rs":0.4,"rh":null,"vr":null,"col":["25D珍珠白","珍珠白","25D-2","25D②"]},"C12-8PA02":{"v":"健裕","n":4,"lots":["H11401258"],"rs":0.4,"rh":0.05,"vr":null,"col":["銀色","高亮銀"]},"C12-8PB14E":{"v":"華山","n":4,"lots":["114T0937"],"rs":0.43,"rh":null,"vr":null,"col":["BKBY","BKAD"]},"C12-8P50E":{"v":"健裕","n":4,"lots":["H11501399"],"rs":0.25,"rh":null,"vr":null,"col":["WL"]},"C11-8P856H":{"v":"華山","n":3,"lots":["113N1240","113N1140"],"rs":0.471,"rh":null,"vr":null,"col":["PZ"]},"C12-8PA97E":{"v":"健裕","n":3,"lots":["H11411424","H11306334","H11308389"],"rs":0.403,"rh":null,"vr":null,"col":["消光黑"]},"C11-8P925":{"v":"敦陽","n":3,"lots":["ML10963000","R-160HS"],"rs":0.4,"rh":null,"vr":null,"col":["1K3"]},"C12-8PA63H":{"v":"華山","n":3,"lots":["114N0944","112N0944"],"rs":0.431,"rh":null,"vr":null,"col":["6KT"]},"C12-8PA79EH":{"v":"華山","n":3,"lots":["113T1445","113T1421"],"rs":0.501,"rh":null,"vr":null,"col":["19X9-2","19X9面"]},"C12-8PB05E":{"v":"健裕","n":3,"lots":["H11411020","H11406260"],"rs":0.401,"rh":null,"vr":null,"col":["JQ"]},"C12-8PA94E":{"v":"健裕","n":3,"lots":["H11410085"],"rs":0.4,"rh":null,"vr":null,"col":["46G"]},"C12-8PA74E":{"v":"健裕","n":3,"lots":["H11410092","H11302270"],"rs":0.403,"rh":null,"vr":null,"col":["47S"]},"C12-8PA67H":{"v":"華山","n":2,"lots":["113T0003","103T0003"],"rs":0.43,"rh":null,"vr":null,"col":["BEBB"]},"C12-8PA88":{"v":"華山","n":2,"lots":["113T0258","113T0528"],"rs":0.431,"rh":null,"vr":null,"col":["TF"]},"C12-8PB10E":{"v":"華山","n":2,"lots":["114T1081"],"rs":0.43,"rh":null,"vr":null,"col":["KY"]},"C12-8PA05E":{"v":"健裕","n":2,"lots":["H11407055"],"rs":0.251,"rh":null,"vr":null,"col":["WL"]},"C12-8PA92E":{"v":"健裕","n":2,"lots":["H11501233"],"rs":0.402,"rh":null,"vr":null,"col":["46V①","46V"]},"C12-8PB08E":{"v":"華山","n":2,"lots":["114T1072","114T0220"],"rs":0.43,"rh":null,"vr":null,"col":["DJ"]},"C11-8P04H":{"v":"華山","n":1,"lots":["113N1238"],"rs":null,"rh":null,"vr":null,"col":["深灰"]},"C12-8PA60E":{"v":"華山","n":1,"lots":["113N1069"],"rs":null,"rh":null,"vr":null,"col":["6BL"]},"C12-8PA63E":{"v":"華山","n":1,"lots":["112N0944"],"rs":null,"rh":null,"vr":null,"col":["6KT"]},"C11-8PA90":{"v":"華山","n":1,"lots":["113T0260"],"rs":null,"rh":null,"vr":null,"col":["SZ白底"]},"C12-8PA97":{"v":"華山","n":1,"lots":["113T0805"],"rs":null,"rh":null,"vr":null,"col":["SZ珍珠"]},"C21-8P856":{"v":"健裕","n":1,"lots":["H11308181"],"rs":null,"rh":null,"vr":null,"col":["消光黑"]},"C24-TP011":{"v":"華山","n":1,"lots":["113N1208"],"rs":null,"rh":null,"vr":null,"col":["金油"]},"C12-8PA59":{"v":"健裕","n":1,"lots":["H11311058"],"rs":null,"rh":null,"vr":null,"col":["47C"]},"C24-TP05E":{"v":"健裕","n":1,"lots":["H11309026"],"rs":null,"rh":null,"vr":null,"col":["消光金油"]},"C12-8PA58":{"v":"健裕","n":1,"lots":["H11310302"],"rs":null,"rh":null,"vr":null,"col":["EW"]},"C11-8PA50H":{"v":"華山","n":1,"lots":["113N1145"],"rs":null,"rh":null,"vr":null,"col":["淺灰"]},"C12-8PA25":{"v":"健裕","n":1,"lots":["H11304037"],"rs":null,"rh":null,"vr":null,"col":["46G"]},"C23-8PA02":{"v":"健裕","n":1,"lots":["H11304038"],"rs":null,"rh":null,"vr":null,"col":["黑金油"]},"C12-8PB03E":{"v":"健裕","n":1,"lots":["H11311389"],"rs":null,"rh":null,"vr":null,"col":["TAL"]},"C21-TP001":{"v":"敦陽","n":1,"lots":["R-241"],"rs":null,"rh":null,"vr":null,"col":["ABS灰"]},"C11-8P863E":{"v":"健裕","n":1,"lots":["H11306176"],"rs":null,"rh":null,"vr":null,"col":["WH"]},"C12-8PA06H":{"v":"華山","n":1,"lots":["113N1159"],"rs":null,"rh":null,"vr":null,"col":["6BL"]},"C11-8PA50E":{"v":"健裕","n":1,"lots":["H11306279"],"rs":null,"rh":null,"vr":null,"col":["WL"]},"C11-8P920":{"v":"敦陽","n":1,"lots":["ML10673000"],"rs":null,"rh":null,"vr":null,"col":["1G3"]},"C11-TP017":{"v":"敦陽","n":1,"lots":["CZ20663000"],"rs":null,"rh":null,"vr":null,"col":["金油"]},"C12-8PA52":{"v":"健裕","n":1,"lots":["H11308186"],"rs":null,"rh":null,"vr":null,"col":["JO"]},"C22-8PA76E":{"v":"健裕","n":1,"lots":["H11311240"],"rs":null,"rh":null,"vr":null,"col":["YX"]},"C12-8PA13":{"v":"健裕","n":1,"lots":["H11303108"],"rs":null,"rh":null,"vr":null,"col":["46V"]},"C12-8PA14":{"v":"健裕","n":1,"lots":["H11303109"],"rs":null,"rh":null,"vr":null,"col":["透明紅"]},"C24-8PA04":{"v":"健裕","n":1,"lots":["H11311228"],"rs":null,"rh":null,"vr":null,"col":["深灰"]},"C11-8P818":{"v":"健裕","n":1,"lots":["H11308048"],"rs":null,"rh":null,"vr":null,"col":["6BL"]},"C11-8P290E":{"v":"健裕","n":1,"lots":["H11307292"],"rs":null,"rh":null,"vr":null,"col":["BB"]},"C11-8P293E":{"v":"健裕","n":1,"lots":["H11307292"],"rs":null,"rh":null,"vr":null,"col":["BB"]},"C12-8PA89":{"v":"華山","n":1,"lots":["113T0261"],"rs":null,"rh":null,"vr":null,"col":["KS"]},"C11-8PA886H":{"v":"華山","n":1,"lots":["113N1362"],"rs":null,"rh":null,"vr":null,"col":["PZ"]},"C11-8PA44":{"v":"華山","n":1,"lots":["113N1448"],"rs":null,"rh":null,"vr":null,"col":["深灰"]},"C23-8PA07":{"v":"華山","n":1,"lots":["113T0726"],"rs":null,"rh":null,"vr":null,"col":["紅金油"]},"C11-T1345":{"v":"健裕","n":1,"lots":["H11410115"],"rs":null,"rh":null,"vr":null,"col":["ABS深灰"]},"C12-8PA04H":{"v":"華山","n":1,"lots":["114N0665"],"rs":null,"rh":null,"vr":null,"col":["BKAD"]},"C21-8PA04E":{"v":"健裕","n":1,"lots":["H11406148"],"rs":null,"rh":null,"vr":null,"col":["JL"]},"C11-8PB07E":{"v":"華山","n":1,"lots":["114T1249"],"rs":null,"rh":null,"vr":null,"col":["CH"]},"C12-8PA04":{"v":"健裕","n":1,"lots":["H11501228"],"rs":null,"rh":null,"vr":null,"col":["25D①"]},"C12-PA92E":{"v":"健裕","n":1,"lots":["H11501233"],"rs":null,"rh":null,"vr":null,"col":["25D①"]},"C12-8PA95E":{"v":"健裕","n":1,"lots":["H11303109"],"rs":null,"rh":null,"vr":null,"col":["25D②"]},"C11-5PA04H":{"v":"華山","n":1,"lots":["114N1362"],"rs":null,"rh":null,"vr":null,"col":["深灰"]},"C12-8PA69E":{"v":"健裕","n":1,"lots":["H11411130"],"rs":null,"rh":null,"vr":null,"col":["42M"]},"C12-8PA95E  0634":{"v":"健裕","n":1,"lots":["H11501234"],"rs":null,"rh":null,"vr":null,"col":["透明紅"]},"C11-8PA28":{"v":"健裕","n":1,"lots":["H11211158"],"rs":null,"rh":null,"vr":null,"col":["644"]},"C24-TP07":{"v":"敦陽","n":1,"lots":["TR-266"],"rs":null,"rh":null,"vr":null,"col":["金油"]},"C12-8PA90":{"v":"華山","n":1,"lots":["113T0260"],"rs":null,"rh":null,"vr":null,"col":["SZ①"]},"C12-8PA91":{"v":"華山","n":1,"lots":["113T0805"],"rs":null,"rh":null,"vr":null,"col":["SZ②"]},"C11-8P559E":{"v":"健裕","n":1,"lots":["H11409318"],"rs":null,"rh":null,"vr":null,"col":["KS"]},"阻抗調整版":{"v":"健裕","n":1,"lots":["H11412048"],"rs":null,"rh":null,"vr":null,"col":["深灰"]},"C12-8P63H":{"v":"華山","n":1,"lots":["114N0944"],"rs":null,"rh":null,"vr":null,"col":["6KT"]},"C11-8PA58E":{"v":"健裕","n":1,"lots":["H11409386"],"rs":null,"rh":null,"vr":null,"col":["EW"]},"C12-8PA06":{"v":"健裕","n":1,"lots":["H11501399"],"rs":null,"rh":null,"vr":null,"col":["WL"]}},"vendors":["健裕","華山","敦陽"],"models":["JJ","AQ","PP","JL","JS","YH","RV","JD","BH","TF","D3","S1","ZS","CS","JK","PT","CQ","D31","PN","JE","BQ","PM","KN","KO","CT","PU"],"colors":["金油","深灰","PZ","淺灰","WH","WL","235","EW","JR","KS","ABS灰","消光金油","DA","6BL","鋼琴黑","消光黑","ABS深灰","ABS底","BB","YX","JW","41W","BKAD","089 C/B","089 M/B","HM","19X9","1F7","鋼烤","ABS淺灰","JO","1G3","22V8","PP深灰","040","YF","19X8","6KT","1K3","黑金油","UA","CH","紅金油","46G","PP灰","19X9底","25D","超白底","46V紅金油","46V","19X9-1","JQ","銀色","25D①","47S","BKBY","白底","BEBB","透明紅","209","TF","19X9-2","1FT","KY","40","PA","42M","25D②","DJ"],"imp":["0","0.2","0.3"]};
+
+/* ---------- 儲存層：IndexedDB，失敗時退回記憶體 ---------- */
+const Store = (() => {
+  let db = null, mem = {records: new Map(), kv: new Map()}, ok = false;
+  const open = () => new Promise(res => {
+    try{
+      const rq = indexedDB.open('mixlog-proto', 1);
+      rq.onupgradeneeded = () => { const d = rq.result; d.createObjectStore('records',{keyPath:'id'}); d.createObjectStore('kv'); };
+      rq.onsuccess = () => { db = rq.result; ok = true; res(true); };
+      rq.onerror = rq.onblocked = () => res(false);
+    }catch(e){ res(false); }
+  });
+  const tx = (store, mode, fn) => new Promise((res, rej) => {
+    const t = db.transaction(store, mode); const r = fn(t.objectStore(store));
+    t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
+  });
+  return {
+    async init(){ await open(); return ok; },
+    async all(){ if(!ok) return [...mem.records.values()]; return tx('records','readonly', s => s.getAll()); },
+    async put(r){ if(!ok){ mem.records.set(r.id, r); return; } await tx('records','readwrite', s => s.put(r)); },
+    async del(id){ if(!ok){ mem.records.delete(id); return; } await tx('records','readwrite', s => s.delete(id)); },
+    async get(k){ if(!ok) return mem.kv.get(k); return tx('kv','readonly', s => s.get(k)); },
+    async set(k,v){ if(!ok){ mem.kv.set(k,v); return; } await tx('kv','readwrite', s => s.put(v,k)); },
+    persistent(){ return ok; }
+  };
+})();
+
+/* ---------- 狀態 ---------- */
+const $ = id => document.getElementById(id);
+const DEF_SET = { vendors: MASTER.vendors, models: MASTER.models, colors: MASTER.colors, imp: MASTER.imp, showAdj:false, showGun:false };
+let S = {...DEF_SET};
+let records = [];
+let lastTemp = 20;
+let deviceId = '';
+let tab = 'today';
+let f;               // 目前表單
+let touched = {solv:false, hard:false};
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+const pad = n => String(n).padStart(2,'0');
+const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
+const fresh = () => ({ time: nowHM(), temp: lastTemp, vendor: '', lot: '', part: '', drums: [{no:'',qty:''}],
+  main:'', solv:'', hard:'', adj:'', visc:'', imp:'', models:[], esd:false, color:'', gun1:'', gun2:'' });
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
+const r3 = x => Number(x.toFixed(3));
+
+function toast(msg){
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; t.setAttribute('role','status');
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
+}
+
+/* ---------- 選單面板 ---------- */
+function pick({title, options, selected = [], multi = false, allowNew = false, newLabel = '使用'}){
+  return new Promise(resolve => {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    const sel = new Set(selected);
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="${title}">
+      <header><h3>${title}</h3><button class="btn small" data-x>${multi ? '取消' : '關閉'}</button></header>
+      <input class="fld search" placeholder="輸入文字搜尋" autocomplete="off">
+      <div class="list"></div>
+      ${multi ? '<footer><button class="btn primary" data-ok>完成</button></footer>' : ''}</div>`;
+    document.body.appendChild(ov);
+    const list = ov.querySelector('.list'), search = ov.querySelector('.search');
+    const close = v => { ov.remove(); resolve(v); };
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = options.filter(o => !q || (o.value + ' ' + (o.sub || '')).toLowerCase().includes(q)).slice(0, 150);
+      list.innerHTML = '';
+      if(allowNew && q && !options.some(o => o.value.toLowerCase() === q)){
+        const b = document.createElement('button'); b.className = 'opt new'; b.textContent = `${newLabel}「${search.value.trim()}」`;
+        b.onclick = () => multi ? (sel.add(search.value.trim()), options.unshift({value:search.value.trim()}), search.value = '', draw()) : close([search.value.trim()]);
+        list.appendChild(b);
+      }
+      shown.forEach(o => {
+        const b = document.createElement('button'); b.className = 'opt'; b.setAttribute('aria-pressed', sel.has(o.value));
+        b.innerHTML = `<span>${o.value}</span><small>${o.sub || ''}</small>`;
+        b.onclick = () => { if(multi){ sel.has(o.value) ? sel.delete(o.value) : sel.add(o.value); b.setAttribute('aria-pressed', sel.has(o.value)); } else close([o.value]); };
+        list.appendChild(b);
+      });
+      if(!list.children.length) list.innerHTML = '<div class="empty-note">沒有符合的項目</div>';
+    };
+    search.oninput = draw; draw();
+    ov.querySelector('[data-x]').onclick = () => close(null);
+    ov.onclick = e => { if(e.target === ov) close(null); };
+    const ok = ov.querySelector('[data-ok]'); if(ok) ok.onclick = () => close([...sel]);
+    setTimeout(() => search.focus(), 50);
+  });
+}
+
+/* ---------- 表單顯示 ---------- */
+function setBtn(el, text, placeholder){ el.textContent = text || placeholder; el.classList.toggle('empty', !text); }
+function partInfo(){ return MASTER.parts[f.part] || null; }
+
+function render(){
+  $('fTime').value = f.time;
+  $('tVal').textContent = f.temp;
+  setBtn($('fVendor'), f.vendor, '選擇廠商');
+  $('fVendor').classList.toggle('empty', !f.vendor);
+  setBtn($('fPart'), f.part, '選擇件號');
+  setBtn($('fLot'), f.lot, '選擇批號');
+  setBtn($('fModels'), f.models.join('、'), '選擇車型');
+  setBtn($('fColor'), f.color, '選擇顏色');
+  $('fEsd').checked = f.esd;
+  ['Main:main','Solv:solv','Hard:hard','Adj:adj','Visc:visc','Gun1:gun1','Gun2:gun2'].forEach(p => { const [k, key] = p.split(':'); $('f'+k).value = f[key]; });
+  $('fSolv').classList.toggle('suggested', !touched.solv && f.solv !== '');
+  $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== '');
+  $('adjBox').hidden = !S.showAdj; $('gunBox').hidden = !S.showGun;
+  drawDrums(); drawImp(); drawHints();
+}
+function drawDrums(){
+  const box = $('drums'); box.innerHTML = '';
+  const multi = f.drums.length > 1;
+  f.drums.forEach((d, i) => {
+    const row = document.createElement('div'); row.className = 'drum' + (multi ? '' : ' single');
+    row.innerHTML = `<input class="fld" inputmode="numeric" placeholder="桶號" aria-label="桶號 ${i+1}" value="${d.no}">` +
+      (multi ? `<input class="fld" inputmode="decimal" placeholder="該桶用量 KG" aria-label="該桶用量" value="${d.qty}">` : '') +
+      `<button class="x" aria-label="移除這桶" ${f.drums.length === 1 ? 'hidden' : ''}>✕</button>`;
+    const ins = row.querySelectorAll('input');
+    ins[0].oninput = e => d.no = e.target.value;
+    if(ins[1]) ins[1].oninput = e => d.qty = e.target.value;
+    row.querySelector('.x').onclick = () => { f.drums.splice(i, 1); drawDrums(); };
+    box.appendChild(row);
+  });
+}
+function drawImp(){
+  const box = $('impChips'); box.innerHTML = '';
+  S.imp.forEach(v => {
+    const b = document.createElement('button'); b.className = 'chip'; b.textContent = v; b.setAttribute('aria-pressed', f.imp === v);
+    b.onclick = () => { f.imp = (f.imp === v ? '' : v); drawImp(); };
+    box.appendChild(b);
+  });
+}
+function drawHints(){
+  const p = partInfo();
+  const rh = $('ratioHint');
+  if(p && (p.rs || p.rh)) rh.textContent = '紫色斜體為依歷史資料的建議量，修改後即以你輸入的為準。' + (p.rs ? ` 溶劑約為主劑的 ${p.rs}` : '') + (p.rh ? `，硬化劑約 ${p.rh}` : '');
+  else rh.textContent = '';
+  const vh = $('viscHint'), v = num(f.visc);
+  vh.className = 'hint'; vh.textContent = '';
+  if(p && p.vr){
+    vh.textContent = `歷史範圍 ${p.vr[0]}–${p.vr[1]} 秒`;
+    if(v !== null && (v < p.vr[0] || v > p.vr[1])){ vh.classList.add('warn'); vh.textContent = `超出歷史範圍（${p.vr[0]}–${p.vr[1]}），請確認`; }
+  }
+}
+
+function choosePart(code){
+  f.part = code; const p = MASTER.parts[code];
+  touched = {solv:false, hard:false};
+  if(p){ f.vendor = p.v; f.lot = p.lots[0] || ''; }
+  applyRatio(); render();
+}
+function applyRatio(){
+  const p = partInfo(), m = num(f.main);
+  if(!p || m === null) return;
+  if(!touched.solv) f.solv = p.rs ? String(r3(m * p.rs)) : f.solv;
+  if(!touched.hard) f.hard = p.rh ? String(r3(m * p.rh)) : f.hard;
+}
+
+/* ---------- 事件 ---------- */
+$('fTime').onchange = e => f.time = e.target.value;
+$('tMinus').onclick = () => { f.temp = Math.max(0, f.temp - 1); $('tVal').textContent = f.temp; };
+$('tPlus').onclick = () => { f.temp = Math.min(60, f.temp + 1); $('tVal').textContent = f.temp; };
+$('fVendor').onclick = async () => { const r = await pick({title:'廠商', options: S.vendors.map(v => ({value:v})), selected:[f.vendor]}); if(r){ f.vendor = r[0]; render(); } };
+$('fPart').onclick = async () => {
+  const opts = Object.entries(MASTER.parts).map(([k, p]) => ({value:k, sub:p.v}));
+  const r = await pick({title:'塗料件號（常用的排在前面）', options: opts, selected:[f.part], allowNew:true, newLabel:'新件號'});
+  if(r) choosePart(r[0]);
+};
+$('fLot').onclick = async () => {
+  const p = partInfo(); const opts = (p ? p.lots : []).map(v => ({value:v}));
+  const r = await pick({title:'塗料批號（最近使用的排在前面）', options: opts, selected:[f.lot], allowNew:true, newLabel:'新批號'});
+  if(r){ f.lot = r[0]; render(); }
+};
+$('fModels').onclick = async () => { const r = await pick({title:'生產車型別', options: S.models.map(v => ({value:v})), selected:f.models, multi:true, allowNew:true, newLabel:'新增車型'}); if(r){ f.models = r; render(); } };
+$('fColor').onclick = async () => {
+  const p = partInfo(); const first = p ? p.col : [];
+  const ordered = [...first, ...S.colors.filter(c => !first.includes(c))];
+  const r = await pick({title:'顏色（此件號常用的排在前面）', options: ordered.map(v => ({value:v})), selected:[f.color], allowNew:true, newLabel:'新顏色'});
+  if(r){ f.color = r[0]; render(); }
+};
+$('fEsd').onchange = e => f.esd = e.target.checked;
+$('addDrum').onclick = () => { f.drums.push({no:'',qty:''}); drawDrums(); };
+$('fMain').oninput = e => { f.main = e.target.value; applyRatio(); $('fSolv').value = f.solv; $('fHard').value = f.hard;
+  $('fSolv').classList.toggle('suggested', !touched.solv && f.solv !== ''); $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== ''); };
+$('fSolv').oninput = e => { f.solv = e.target.value; touched.solv = true; e.target.classList.remove('suggested'); };
+$('fHard').oninput = e => { f.hard = e.target.value; touched.hard = true; e.target.classList.remove('suggested'); };
+$('fAdj').oninput = e => f.adj = e.target.value;
+$('fVisc').oninput = e => { f.visc = e.target.value; drawHints(); };
+$('fGun1').oninput = e => f.gun1 = e.target.value;
+$('fGun2').oninput = e => f.gun2 = e.target.value;
+
+$('btnClear').onclick = () => { f = fresh(); touched = {solv:false, hard:false}; render(); };
+$('btnCopy').onclick = () => {
+  const last = [...records].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if(!last){ toast('還沒有可複製的紀錄'); return; }
+  f = fresh();
+  Object.assign(f, {part:last.part, vendor:last.vendor, lot:last.lot, main:last.main, solv:last.solv, hard:last.hard, adj:last.adj,
+    imp:last.imp, models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2});
+  touched = {solv:true, hard:true};
+  render(); toast('已帶入上一筆，請填粘度與桶號');
+};
+
+$('btnSave').onclick = async () => {
+  const miss = [];
+  if(!f.part) miss.push('件號'); if(!f.lot) miss.push('批號'); if(num(f.main) === null) miss.push('主劑用量');
+  if(num(f.visc) === null) miss.push('粘度'); if(!f.models.length) miss.push('車型'); if(!f.color) miss.push('顏色');
+  if(miss.length){ toast('還缺：' + miss.join('、')); return; }
+  const rec = { id: uid(), device_id: deviceId, created_at: new Date().toISOString(), date: today(), time: f.time, temp: f.temp,
+    vendor: f.vendor, lot: f.lot, part: f.part, drums: f.drums.filter(d => d.no.trim() !== ''), main: f.main, solv: f.solv, hard: f.hard, adj: f.adj,
+    visc: f.visc, imp: f.imp, models: [...f.models], esd: f.esd, color: f.color, gun1: f.gun1, gun2: f.gun2, synced: false };
+  await Store.put(rec); records.push(rec);
+  lastTemp = f.temp; await Store.set('lastTemp', lastTemp);
+  const count = records.filter(r => r.date === today()).length;
+  f = fresh(); touched = {solv:false, hard:false}; render(); drawList();
+  toast(`已儲存（今日第 ${count} 筆）`);
+  window.scrollTo({top:0, behavior:'smooth'});
+};
+
+/* ---------- 清單與上傳 ---------- */
+function fullColor(r){ return (r.esd ? '靜電' : '') + r.color; }
+function drawList(){
+  const pend = records.filter(r => !r.synced);
+  const td = records.filter(r => r.date === today());
+  $('todayCount').textContent = `今日 ${td.length} 筆`;
+  const sp = $('syncPill'); sp.className = 'pill ' + (pend.length ? 'pending' : 'clear'); sp.textContent = pend.length ? `${pend.length} 筆待上傳` : '全部已上傳';
+  $('btnSync').textContent = pend.length ? `上傳（${pend.length}）` : '上傳';
+  $('tabToday').setAttribute('aria-pressed', tab === 'today'); $('tabPending').setAttribute('aria-pressed', tab === 'pending');
+  const show = (tab === 'today' ? td : pend).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const box = $('recList'); box.innerHTML = '';
+  if(!show.length){ box.innerHTML = `<div class="empty-note">${tab === 'today' ? '今天還沒有紀錄，從左邊開始填寫。' : '沒有待上傳的紀錄。'}</div>`; return; }
+  show.forEach(r => {
+    const d = document.createElement('div'); d.className = 'rec';
+    const drum = r.drums.length ? ` ・ 桶 ${r.drums.map(x => x.no).join('/')}` : '';
+    d.innerHTML = `<span class="t">${r.time}</span><span class="m">${r.part} ${fullColor(r)}</span><span class="st ${r.synced ? 'd' : 'p'}">${r.synced ? '已上傳' : '未上傳'}</span>
+      <span class="s">${r.vendor} ${r.lot}${drum} ・ 粘度 ${r.visc}${r.imp !== '' ? ' ・ 阻抗 ' + r.imp : ''} ・ ${r.models.join('、')}</span>`;
+    if(!r.synced && !uploading){ const del = document.createElement('button'); del.className = 'btn small danger'; del.textContent = '刪除'; del.style.gridColumn = '2'; del.style.justifySelf = 'start';
+      del.onclick = async () => { if(confirm('刪除這筆未上傳的紀錄？')){ await Store.del(r.id); records = records.filter(x => x.id !== r.id); drawList(); } }; d.appendChild(del); }
+    box.appendChild(d);
+  });
+}
+$('tabToday').onclick = () => { tab = 'today'; drawList(); };
+$('tabPending').onclick = () => { tab = 'pending'; drawList(); };
+
+function csv(rows){
+  const head = ['日期','調漆時間','塗料溫度','廠商','塗料批號','塗料件號','桶號','主劑用量(KG)','溶劑用量(KG)','硬化劑用量(KG)','調整劑用量(KG)','粘度(秒)','阻抗值(MΩ)','車型別','顏色','噴槍1','噴槍2','紀錄ID','裝置ID','建立時間','已上傳'];
+  const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = rows.map(r => [r.date, r.time, r.temp, r.vendor, r.lot, r.part, r.drums.map(d => d.no).join('/'), r.main, r.solv, r.hard, r.adj, r.visc, r.imp,
+    r.models.join('、'), fullColor(r), r.gun1, r.gun2, r.id, r.device_id, r.created_at, r.synced ? 'Y' : 'N'].map(esc).join(','));
+  return '\ufeff' + [head.map(esc).join(','), ...lines].join('\r\n');
+}
+function download(name, text, type){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+/* ---------- 上傳到 Google Sheet（調漆紀錄表專用的 Apps Script Web App） ---------- */
+// ★ 待填：在「調漆紀錄表」Google Sheet 部署 apps-script/paint-mixing/Code.gs 為網頁應用程式後，
+//   把取得的 https://script.google.com/macros/s/……/exec 網址貼在下面這行（不要用射出或報廢單的網址）
+const PAINT_WEBAPP_URL = 'PASTE_PAINT_WEBAPP_URL_HERE';
+const UPLOAD_TIMEOUT = 25000;  // 單筆逾時（毫秒），Apps Script 冷啟動可能要好幾秒
+let uploading = false;
+
+const webAppReady = () => /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(PAINT_WEBAPP_URL);
+const isOnline = () => navigator.onLine !== false;
+
+// 單筆 POST：不帶 headers（瀏覽器以 text/plain 送出，屬 simple request，不觸發 CORS preflight）
+// 只有伺服器明確回 ok:true 且 id 相同才算收到；網路錯誤、逾時、非 JSON 回應一律丟錯（err.network 表示連線問題）
+async function postRecord(r){
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT) : null;
+  const { synced, synced_at, ...record } = r;
+  let res;
+  try{
+    res = await fetch(PAINT_WEBAPP_URL, { method: 'POST', body: JSON.stringify({ action: 'paintMix', record }),
+      cache: 'no-store', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
+  }catch(e){
+    const err = new Error(e && e.name === 'AbortError' ? '逾時' : '連線失敗'); err.network = true; throw err;
+  }finally{ if(timer) clearTimeout(timer); }
+  if(!res.ok){ const err = new Error('HTTP ' + res.status); err.network = res.status >= 500; throw err; }
+  let j;
+  try{ j = await res.json(); }catch(e){ throw new Error('伺服器回應不是 JSON（Web App 網址或權限設定有誤？）'); }
+  if(!j || j.ok !== true || j.id !== r.id) throw new Error((j && j.error) || '伺服器未確認收到');
+  return j;
+}
+
+// 逐筆上傳 synced:false 的紀錄；遇到連線錯誤就停止，剩下的維持待上傳
+async function uploadPending(onProgress){
+  const pend = records.filter(r => !r.synced);
+  const result = { ok: 0, fail: 0, skipped: 0, errors: [] };
+  for(let i = 0; i < pend.length; i++){
+    const r = pend[i];
+    onProgress(i, pend.length);
+    try{
+      await postRecord(r);
+      if(!records.some(x => x.id === r.id)) continue;  // 上傳期間被刪除（上傳中不顯示刪除鈕，保險起見）
+      r.synced = true; r.synced_at = new Date().toISOString();
+      await Store.put(r);
+      result.ok++;
+    }catch(e){
+      result.fail++;
+      result.errors.push(`${r.time} ${r.part}：${e.message}`);
+      if(e.network){ result.skipped = pend.length - i - 1; result.fail += result.skipped; break; }
+    }
+    drawList();
+  }
+  onProgress(pend.length, pend.length);
+  return result;
+}
+
+$('btnSync').onclick = () => {
+  const pend = records.filter(r => !r.synced);
+  const ov = document.createElement('div'); ov.className = 'ov';
+  const canUp = pend.length && webAppReady() && isOnline() && !uploading;
+  const why = !webAppReady() ? '尚未設定上傳網址（PAINT_WEBAPP_URL），請先下載 CSV / JSON 備份。'
+    : !isOnline() ? '目前離線，連上網路後再按上傳。紀錄都保存在這台平板上。'
+    : uploading ? '上傳進行中…' : '';
+  ov.innerHTML = `<div class="sheet"><header><h3>上傳紀錄</h3><button class="btn small" data-x>關閉</button></header>
+    <div class="list"><p>目前有 <b>${pend.length}</b> 筆待上傳、共 ${records.length} 筆紀錄。</p>
+    <p class="note">按「上傳到 Google Sheet」會逐筆送出，伺服器確認收到才標記為「已上傳」；斷線或失敗的紀錄會留著，下次再傳，重複送出也不會在 Sheet 產生重複資料。</p>
+    <div class="up-status" data-st>${why}</div>
+    <div class="grid"><button class="btn primary" data-up ${canUp ? '' : 'disabled'}>上傳到 Google Sheet${pend.length ? `（${pend.length} 筆）` : ''}</button>
+    <button class="btn" data-csv>下載全部紀錄（Excel 可開的 CSV）</button>
+    <button class="btn" data-json>備份為 JSON</button></div></div></div>`;
+  document.body.appendChild(ov);
+  const st = ov.querySelector('[data-st]'), up = ov.querySelector('[data-up]');
+  const close = () => ov.remove();
+  ov.querySelector('[data-x]').onclick = close; ov.onclick = e => { if(e.target === ov) close(); };
+  ov.querySelector('[data-csv]').onclick = () => download('調漆紀錄_' + today() + '.csv', csv(records), 'text/csv;charset=utf-8');
+  ov.querySelector('[data-json]').onclick = () => download('調漆紀錄備份_' + today() + '.json', JSON.stringify(records, null, 1), 'application/json');
+  up.onclick = async () => {
+    if(uploading) return;
+    uploading = true; up.disabled = true; st.className = 'up-status'; drawList();
+    let res;
+    try{
+      res = await uploadPending((i, n) => { st.textContent = i < n ? `上傳中… ${i + 1} / ${n}` : '完成'; });
+    }finally{ uploading = false; drawList(); }
+    st.className = 'up-status ' + (res.fail ? 'bad' : 'good');
+    st.textContent = `成功 ${res.ok} 筆、失敗 ${res.fail} 筆` + (res.skipped ? `（其中 ${res.skipped} 筆因連線中斷未送出）` : '');
+    if(res.errors.length){
+      const p = document.createElement('p'); p.className = 'note';
+      p.textContent = '失敗原因：' + res.errors.slice(0, 5).join('；') + (res.errors.length > 5 ? '…' : '');
+      st.after(p);
+    }
+    const left = records.filter(r => !r.synced).length;
+    up.textContent = left ? `重新上傳（${left} 筆）` : '上傳到 Google Sheet';
+    up.disabled = !left || !isOnline();
+    toast(`上傳結束：成功 ${res.ok} 筆、失敗 ${res.fail} 筆`);
+  };
+};
+
+/* ---------- 連線狀態 ---------- */
+function drawNet(){
+  const on = isOnline(), p = $('netPill');
+  p.className = 'pill ' + (on ? 'online' : 'offline');
+  p.textContent = on ? '● 線上' : '○ 離線';
+}
+window.addEventListener('online', drawNet);
+window.addEventListener('offline', drawNet);
+
+/* ---------- 設定 ---------- */
+$('btnSet').onclick = () => {
+  const ov = document.createElement('div'); ov.className = 'ov';
+  const ta = (id, label, arr) => `<div class="set-block"><label class="f" for="${id}">${label}（一行一項）</label><textarea class="fld" id="${id}">${arr.join('\n')}</textarea></div>`;
+  ov.innerHTML = `<div class="sheet"><header><h3>設定</h3><button class="btn small" data-x>取消</button></header>
+    <div class="list">
+      <p class="note">下拉選單的內容和顯示哪些欄位，都可以隨時調整，不用改程式。件號、批號等主檔在正式版會另外做管理頁。</p>
+      ${ta('sVendors','廠商',S.vendors)}${ta('sModels','車型別',S.models)}${ta('sColors','顏色',S.colors)}${ta('sImp','阻抗值選項',S.imp)}
+      <div class="chk"><input type="checkbox" id="sAdj" ${S.showAdj ? 'checked' : ''}><label for="sAdj">顯示「調整劑用量」欄位</label></div>
+      <div class="chk"><input type="checkbox" id="sGun" ${S.showGun ? 'checked' : ''}><label for="sGun">顯示「噴槍圈數設定」欄位</label></div>
+      <div class="chk"><input type="checkbox" id="sDark" ${document.documentElement.dataset.theme === 'dark' ? 'checked' : ''}><label for="sDark">深色畫面</label></div>
+    </div>
+    <footer><button class="btn" data-reset>還原預設</button><button class="btn primary" data-ok>儲存設定</button></footer></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.querySelector('[data-x]').onclick = close;
+  const lines = id => ov.querySelector('#' + id).value.split('\n').map(s => s.trim()).filter(Boolean);
+  ov.querySelector('[data-ok]').onclick = async () => {
+    S = { vendors: lines('sVendors'), models: lines('sModels'), colors: lines('sColors'), imp: lines('sImp'),
+      showAdj: ov.querySelector('#sAdj').checked, showGun: ov.querySelector('#sGun').checked };
+    document.documentElement.dataset.theme = ov.querySelector('#sDark').checked ? 'dark' : 'light';
+    await Store.set('settings', S); await Store.set('theme', document.documentElement.dataset.theme);
+    close(); render(); toast('設定已儲存');
+  };
+  ov.querySelector('[data-reset]').onclick = async () => {
+    if(!confirm('把下拉選單與欄位設定還原為預設？（不會刪除任何紀錄）')) return;
+    S = {...DEF_SET}; await Store.set('settings', S); close(); render();
+  };
+};
+
+/* ---------- 啟動 ---------- */
+(async function init(){
+  const ok = await Store.init();
+  if(!ok){ const b = $('banner'); b.hidden = false; b.textContent = '這個瀏覽器無法永久儲存資料，關閉頁面後紀錄會消失。請改用 Chrome 直接開啟。'; }
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+  const saved = await Store.get('settings'); if(saved) S = {...DEF_SET, ...saved};
+  const th = await Store.get('theme'); if(th) document.documentElement.dataset.theme = th;
+  lastTemp = (await Store.get('lastTemp')) || 20;
+  deviceId = await Store.get('deviceId'); if(!deviceId){ deviceId = 'dev-' + uid().slice(0, 8); await Store.set('deviceId', deviceId); }
+  records = await Store.all();
+  f = fresh(); render(); drawList(); drawNet();
+})();
+
+// 離線快取：scope 限定 paint-mixing/，不影響 scrap/ 或其他看板
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js', { scope: './' }).catch(err => console.warn('Service Worker 註冊失敗', err));
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "調漆紀錄表",
+  "short_name": "調漆紀錄",
+  "id": "./paint-mixing.html",
+  "start_url": "./paint-mixing.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "zh-Hant",
+  "theme_color": "#0f5c8c",
+  "background_color": "#eef1f3",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
