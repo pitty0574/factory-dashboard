@@ -36,6 +36,9 @@
  *       第一版的舊資料（例 012/013）不改，彙總時以「桶號明細」逐桶計算。單桶且沒填該桶用量時，該桶用量＝主劑用量。
  * 剩餘量（以件號查塗料主檔的每桶淨重）：未開桶數＝總桶數－已使用的最大桶號；目前這桶剩餘＝每桶淨重－該桶累計用量（最低 0）；
  *       該批剩餘KG＝未開桶數×每桶淨重＋目前這桶剩餘。沒有每桶淨重時剩餘KG 留白。
+ * 種類：「塗料主檔」最右邊的「種類」欄（底漆／面漆／金油／溶劑／硬化劑）。既有件號的空白種類只依規則自動填一次
+ *       （Script Property 記錄），規則判斷不了的留白並標黃色由你填；之後不再自動覆蓋。
+ *       平板新增的件號帶入當時選的種類，每桶淨重預設 12。
  * 異常規則：啟用＝Y 的列才生效；件號／溶劑種類空白代表全部；指定件號的規則優先於全部適用的規則；
  *       上下限可只填一邊；填錯的列略過，並在 ruleErrors 回報列號。
  * 錯誤一律回傳 {ok:false, id, error:訊息}，前端會維持待上傳。
@@ -85,7 +88,10 @@ var MIX_FIELDS = [
   ['低沸添加量(g)', 'lb', 'num'],
   ['調整劑備註', 'adjNote', 'text'],
   ['異常項目', 'anomalyItems', 'text'],
-  ['異常原因', 'anomalyReason', 'text']
+  ['異常原因', 'anomalyReason', 'text'],
+  ['種類', 'partType', 'text'],
+  ['溶劑件號', 'solvPart', 'text'],
+  ['硬化劑件號', 'hardPart', 'text']
 ];
 
 // 桶號明細：每一桶一列（單桶時該桶用量＝主劑用量）；前 5 欄為第一版欄位
@@ -112,8 +118,16 @@ var PART_FIELDS = [
   ['常用車型', 'models', 'text'],        // 多個用「、」分隔
   ['啟用', 'on', 'text'],                // N／否 → 平板不顯示
   ['來源', 'src', 'text'],
-  ['新增日期', 'added', 'text']
+  ['新增日期', 'added', 'text'],
+  ['種類', 'type', 'text']               // 底漆／面漆／金油／溶劑／硬化劑；空白＝未分類
 ];
+
+var PART_TYPES = ['底漆', '面漆', '金油', '溶劑', '硬化劑'];
+var PROP_TYPES_FILLED = 'PART_TYPES_FILLED';
+var TYPE_YELLOW = '#FFF2CC';
+var PRIMER_PARTS = ['C11-8PA04H', 'C11-8PA04', 'C11-8PA05H', 'C11-8P599E', 'C11-TP244', 'C11-TP274', 'C11-TP203',
+  'C11-TP245', 'C11-8P04H', 'C11-8PA90', 'C11-8PA50H', 'C11-8PA44', 'C11-T1345', 'C11-5PA04H'];
+var NEW_PART_KG = 12;   // 平板新增件號的每桶淨重預設值
 
 // 批號主檔：同件號＋批號只有一列
 var LOT_FIELDS = [
@@ -182,6 +196,7 @@ function setupSheets() {
   ensureSheet_(ss, SHEET_OPTIONS, OPTION_FIELDS);
   ensureSheet_(ss, SHEET_STOCK, STOCK_FIELDS);
   ensureRules_(ss);
+  fillPartTypesOnce_(ss);
 }
 
 /* ============================================================
@@ -325,14 +340,20 @@ function normalize_(r) {
     lb: str_(r.lb != null ? r.lb : r.lowBoil),
     adjNote: str_(r.adj_note || r.adjNote),
     anomalyItems: str_(r.anomaly_items || r.anomalyItems),
-    anomalyReason: str_(r.anomaly_reason || r.anomalyReason)
+    anomalyReason: str_(r.anomaly_reason || r.anomalyReason),
+    partType: validType_(r.part_type || r.partType),
+    solvPart: str_(r.solv_part || r.solvPart),
+    hardPart: str_(r.hard_part || r.hardPart)
   };
 }
 
 // 一筆紀錄中可能是新的主資料
 function recordToItems_(rec) {
   var parts = {};
-  if (rec.part) parts[rec.part] = { v: rec.vendor, colors: rec.colorRaw ? [rec.colorRaw] : [], models: rec.modelList };
+  if (rec.part) parts[rec.part] = { v: rec.vendor, colors: rec.colorRaw ? [rec.colorRaw] : [], models: rec.modelList,
+    type: rec.partType, kg: NEW_PART_KG };
+  if (rec.solvPart && !parts[rec.solvPart]) parts[rec.solvPart] = { v: '', type: '溶劑' };
+  if (rec.hardPart && !parts[rec.hardPart]) parts[rec.hardPart] = { v: '', type: '硬化劑' };
   return {
     parts: parts,
     lots: rec.part && rec.lot ? [{ part: rec.part, lot: rec.lot, total: rec.total }] : [],
@@ -352,7 +373,7 @@ function getMaster_() {
   var parts = readTable_(ss, SHEET_PARTS, PART_FIELDS).filter(function (p) { return p.part; }).map(function (p) {
     return {
       part: p.part, vendor: p.vendor, rs: p.rs, rh: p.rh, vmin: p.vmin, vmax: p.vmax, kg: p.kg,
-      colors: splitList_(p.colors), models: splitList_(p.models), on: !isNo_(p.on)
+      colors: splitList_(p.colors), models: splitList_(p.models), on: !isNo_(p.on), type: validType_(p.type)
     };
   });
   var lots = readTable_(ss, SHEET_LOTS, LOT_FIELDS).filter(function (l) { return l.part && l.lot; }).map(function (l) {
@@ -431,6 +452,7 @@ function seedMaster_(master) {
   }
 
   props.setProperty(PROP_SEEDED, nowStr_());
+  fillPartTypesOnce_(ss);
   return { ok: true, seeded: seeded };
 }
 
@@ -458,10 +480,11 @@ function addMaster_(items) {
       if (!c || have[c.toUpperCase()]) return;
       have[c.toUpperCase()] = true;
       var it = partItems[code] || {};
+      var kg = Number(it.kg);
       newParts.push({
-        part: c, vendor: str_(it.v || it.vendor), rs: '', rh: '', vmin: '', vmax: '', kg: '',
+        part: c, vendor: str_(it.v || it.vendor), rs: '', rh: '', vmin: '', vmax: '', kg: isFinite(kg) && kg > 0 ? kg : '',
         colors: listOf_(it.colors).join(LIST_SEP), models: listOf_(it.models).join(LIST_SEP),
-        on: 'Y', src: SOURCE_FIELD, added: today
+        on: 'Y', src: SOURCE_FIELD, added: today, type: validType_(it.type)
       });
     });
     if (newParts.length) appendRows_(ps, PART_FIELDS, newParts);
@@ -548,6 +571,49 @@ function appendOptionIfMissing_(target, header, value, today) {
 }
 
 /* ============================================================
+ * 種類
+ * ============================================================ */
+
+function validType_(v) {
+  v = str_(v);
+  return PART_TYPES.indexOf(v) >= 0 ? v : '';
+}
+
+// 既有件號的預設種類；判斷不了回傳 ''
+function partTypeRule_(code) {
+  var c = str_(code).toUpperCase();
+  if (/^C2[34]/.test(c) || c === 'C11-TP017') return '金油';
+  if (/^C12/.test(c)) return '面漆';
+  if (PRIMER_PARTS.indexOf(c) >= 0) return '底漆';
+  return '';
+}
+
+// 只做一次：種類空白的列依規則填入；規則判斷不了的標黃色。已有種類的列完全不動（呼叫端已持有 ScriptLock 或為手動執行）
+function fillPartTypesOnce_(ss) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(PROP_TYPES_FILLED) || !props.getProperty(PROP_SEEDED)) return { filled: 0, yellow: 0, skipped: true };
+  var t = ensureSheet_(ss, SHEET_PARTS, PART_FIELDS);
+  var sh = t.sheet, cPart = t.map['件號'], cType = t.map['種類'];
+  var n = sh.getLastRow() - 1, filled = 0, yellow = 0;
+  if (n > 0) {
+    var codes = sh.getRange(2, cPart, n, 1).getDisplayValues();
+    var range = sh.getRange(2, cType, n, 1);
+    var types = range.getDisplayValues();
+    var bgs = range.getBackgrounds();
+    for (var i = 0; i < n; i++) {
+      var code = str_(codes[i][0]);
+      if (!code || str_(types[i][0]) !== '') continue;
+      var tp = partTypeRule_(code);
+      if (tp) { types[i][0] = tp; filled++; } else { bgs[i][0] = TYPE_YELLOW; yellow++; }
+    }
+    range.setNumberFormat('@').setValues(types);
+    range.setBackgrounds(bgs);
+  }
+  props.setProperty(PROP_TYPES_FILLED, nowStr_());
+  return { filled: filled, yellow: yellow };
+}
+
+/* ============================================================
  * 批號庫存
  * ============================================================ */
 
@@ -613,6 +679,7 @@ function updateStock_() {
   ensureRules_(ss);   // 沒重新執行 setupSheets 時，第一次上傳也會建立「異常規則」分頁並補齊紀錄分頁的新表頭
   ensureSheet_(ss, SHEET_MIX, MIX_FIELDS);
   ensureSheet_(ss, SHEET_DRUM, DRUM_FIELDS);
+  fillPartTypesOnce_(ss);
   var st = ensureSheet_(ss, SHEET_STOCK, STOCK_FIELDS);
   var rows = computeStock_(ss);
   var lastRow = st.sheet.getLastRow(), lastCol = st.sheet.getLastColumn();
