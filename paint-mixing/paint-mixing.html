@@ -459,7 +459,7 @@ function download(name, text, type){
 /* ---------- 上傳到 Google Sheet（調漆紀錄表專用的 Apps Script Web App） ---------- */
 // ★ 待填：在「調漆紀錄表」Google Sheet 部署 apps-script/paint-mixing/Code.gs 為網頁應用程式後，
 //   把取得的 https://script.google.com/macros/s/……/exec 網址貼在下面這行（不要用射出或報廢單的網址）
-const PAINT_WEBAPP_URL = 'PASTE_PAINT_WEBAPP_URL_HERE';
+const PAINT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwV0R-eCe_Oykz-NDon0IUMouDMJrZXUqx4Ea4O5Q75MPqB5g3HNByvOEowQAkku0kjrg/exec';
 const UPLOAD_TIMEOUT = 25000;  // 單筆逾時（毫秒），Apps Script 冷啟動可能要好幾秒
 let uploading = false;
 
