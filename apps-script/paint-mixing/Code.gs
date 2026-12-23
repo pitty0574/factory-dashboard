@@ -17,7 +17,9 @@
  *   （來源＝現場新增；下拉選單沒有來源欄，改用黃底＋註解「現場新增 日期」），已存在的不重複新增、不覆蓋你改過的值。
  *
  * ── API ───────────────────────────────────────────────────
- * GET  ?action=master → {ok, needsSeed, serverTime, parts:[…], lots:[…], options:{vendors, models, colors, solvents}}
+ * GET  ?action=master → {ok, needsSeed, serverTime, parts:[…], lots:[…], options:{vendors, models, colors, solvents},
+ *                         stock:[{part, lot, total, kg, drums:{桶號:累計KG}, maxDrum, unopened, remainKg, lastDate}],
+ *                         rules:[{part, solvent, item, lo, hi, msg, en, row}], ruleErrors:['第 N 列：…']}
  * GET  （其他）       → {ok:true, message}，用來確認網址可用
  * POST body（JSON 字串；前端不帶 Content-Type，瀏覽器以 text/plain 送出，避開 CORS preflight）：
  *      {action:'paintMix', record:{id, device_id, created_at, date, time, temp, vendor, lot, part,
@@ -28,6 +30,14 @@
  *      {action:'addMaster', items:{parts:{件號:{v}}, lots:[{part, lot}], vendors:[], models:[], colors:[]}}
  *      → {ok:true, added:{parts, lots, options}}
  *      {action:'seedMaster', master:<前端內嵌 MASTER>} → {ok:true, seeded:{…}} 或 {ok:true, skipped:true}
+ *      {action:'updateStock'} → 重算並覆寫「批號庫存」分頁 → {ok:true, rows}
+ *
+ * 桶號：「調漆紀錄」桶號欄只存第幾桶，多桶用「、」連接（例 3、4），總桶數另存在最右邊的「總桶數」欄；
+ *       第一版的舊資料（例 012/013）不改，彙總時以「桶號明細」逐桶計算。單桶且沒填該桶用量時，該桶用量＝主劑用量。
+ * 剩餘量（以件號查塗料主檔的每桶淨重）：未開桶數＝總桶數－已使用的最大桶號；目前這桶剩餘＝每桶淨重－該桶累計用量（最低 0）；
+ *       該批剩餘KG＝未開桶數×每桶淨重＋目前這桶剩餘。沒有每桶淨重時剩餘KG 留白。
+ * 異常規則：啟用＝Y 的列才生效；件號／溶劑種類空白代表全部；指定件號的規則優先於全部適用的規則；
+ *       上下限可只填一邊；填錯的列略過，並在 ruleErrors 回報列號。
  * 錯誤一律回傳 {ok:false, id, error:訊息}，前端會維持待上傳。
  *
  * 去重：兩個紀錄分頁各自以「紀錄ID」檢查，已存在就不再寫入；所以即使上次只寫完其中一個分頁，
@@ -41,6 +51,8 @@ var SHEET_DRUM = '桶號明細';
 var SHEET_PARTS = '塗料主檔';
 var SHEET_LOTS = '批號主檔';
 var SHEET_OPTIONS = '下拉選單';
+var SHEET_STOCK = '批號庫存';
+var SHEET_RULES = '異常規則';
 
 // 調漆紀錄：表頭 ↔ 紀錄 key（前 21 欄為第一版欄位，新欄位一律加在最後）
 var MIX_FIELDS = [
@@ -66,16 +78,25 @@ var MIX_FIELDS = [
   ['建立時間', 'createdAt', 'text'],
   ['伺服器收到時間', 'receivedAt', 'text'],
   ['操作人員工號', 'operatorId', 'text'],
-  ['操作人員姓名', 'operatorName', 'text']
+  ['操作人員姓名', 'operatorName', 'text'],
+  ['總桶數', 'total', 'num'],
+  ['溶劑種類', 'solventType', 'text'],
+  ['高沸添加量(g)', 'hb', 'num'],
+  ['低沸添加量(g)', 'lb', 'num'],
+  ['調整劑備註', 'adjNote', 'text'],
+  ['異常項目', 'anomalyItems', 'text'],
+  ['異常原因', 'anomalyReason', 'text']
 ];
 
-// 桶號明細：每一桶一列（單桶時前端不填該桶用量，留白）
+// 桶號明細：每一桶一列（單桶時該桶用量＝主劑用量）；前 5 欄為第一版欄位
 var DRUM_FIELDS = [
   ['紀錄ID', 'id', 'text'],
   ['日期', 'date', 'text'],
   ['塗料批號', 'lot', 'text'],
   ['桶號', 'no', 'text'],
-  ['該桶用量', 'qty', 'num']
+  ['該桶用量', 'qty', 'num'],
+  ['塗料件號', 'part', 'text'],
+  ['總桶數', 'total', 'num']
 ];
 
 // 塗料主檔：一個件號一列（每桶淨重只放這裡，剩餘量一律以件號查）
@@ -109,6 +130,37 @@ var OPTION_KEYS = [['廠商', 'vendors'], ['車型', 'models'], ['顏色', 'colo
 var OPTION_FIELDS = OPTION_KEYS.map(function (o) { return [o[0], o[1], 'text']; });
 var DEFAULT_SOLVENTS = ['冬季型', '夏季型'];
 
+// 批號庫存：由程式依「桶號明細」重算後整頁覆寫（請勿手動修改）
+var STOCK_FIELDS = [
+  ['件號', 'part', 'text'],
+  ['批號', 'lot', 'text'],
+  ['總桶數', 'total', 'num'],
+  ['使用中桶號', 'maxDrum', 'num'],
+  ['未開桶數', 'unopened', 'num'],
+  ['剩餘KG', 'remainKg', 'num'],
+  ['最後使用日', 'lastDate', 'text']
+];
+
+// 異常規則：下限／上限以文字讀取，才能分辨「空白」與「填錯」
+var RULE_FIELDS = [
+  ['啟用', 'on', 'text'],
+  ['件號', 'part', 'text'],
+  ['溶劑種類', 'solvent', 'text'],
+  ['檢查項目', 'item', 'text'],
+  ['下限', 'lo', 'text'],
+  ['上限', 'hi', 'text'],
+  ['提醒訊息', 'msg', 'text'],
+  ['英文訊息', 'en', 'text']
+];
+var RULE_ITEMS = ['溶劑比例', '硬化劑比例', '粘度', '阻抗值', '塗料溫度', '高沸添加量', '低沸添加量'];
+var RULE_EXAMPLES = [
+  { on: 'N', part: '', solvent: '', item: '粘度', lo: '', hi: '',
+    msg: '（範例）全部件號的粘度範圍：填好下限／上限後把啟用改成 Y', en: '(Example) Viscosity range for all parts' },
+  { on: 'N', part: 'C24-TP001', solvent: '冬季型', item: '溶劑比例', lo: '', hi: '',
+    msg: '（範例）指定件號＋溶劑種類的溶劑比例：填好後把啟用改成 Y', en: '(Example) Solvent ratio for this part in winter' }
+];
+var PROP_RULE_EXAMPLES = 'RULE_EXAMPLES_ADDED';
+
 var SOURCE_SEED = 'MASTER 匯入';
 var SOURCE_FIELD = '現場新增';
 var PROP_SEEDED = 'MASTER_SEEDED';
@@ -128,6 +180,8 @@ function setupSheets() {
   ensureSheet_(ss, SHEET_PARTS, PART_FIELDS);
   ensureSheet_(ss, SHEET_LOTS, LOT_FIELDS);
   ensureSheet_(ss, SHEET_OPTIONS, OPTION_FIELDS);
+  ensureSheet_(ss, SHEET_STOCK, STOCK_FIELDS);
+  ensureRules_(ss);
 }
 
 /* ============================================================
@@ -156,6 +210,7 @@ function doPost(e) {
     case 'paintMix': handler = function () { return paintMix_(params.record || params.data || params); }; break;
     case 'addMaster': handler = function () { return addMaster_(params.items || params.master || {}); }; break;
     case 'seedMaster': handler = function () { return seedMaster_(params.master || {}); }; break;
+    case 'updateStock': handler = function () { return updateStock_(); }; break;
     default:
       return json_({ ok: false, error: '未知的 action：' + (action || '(空白)') });
   }
@@ -197,7 +252,7 @@ function paintMix_(raw) {
   // 先補桶號明細、再寫主表：兩邊各自去重，任一步失敗重送都只補缺的那邊
   if (!inDrum && rec.drums.length) {
     appendRows_(drum, DRUM_FIELDS, rec.drums.map(function (d) {
-      return { id: rec.id, date: rec.date, lot: rec.lot, no: d.no, qty: d.qty };
+      return { id: rec.id, date: rec.date, lot: rec.lot, no: d.no, qty: d.qty, part: rec.part, total: rec.total };
     }));
   }
   if (!inMix) {
@@ -225,6 +280,8 @@ function normalize_(r) {
     if (typeof d !== 'object') return { no: str_(d), qty: '' };
     return { no: str_(d.no || d.drum || d.drumNo), qty: str_(d.qty != null ? d.qty : d.amount) };
   }).filter(function (d) { return d && d.no; });
+  // 單桶且沒填該桶用量（含第一版留白的舊紀錄）→ 該桶用量＝主劑用量
+  if (drums.length === 1 && drums[0].qty === '') drums[0].qty = str_(r.main);
 
   var models = Array.isArray(r.models) ? r.models.map(str_).filter(Boolean) : splitList_(r.models || r.model);
   var esd = r.esd === true || r.esd === 'true' || r.esd === 'Y';
@@ -247,7 +304,7 @@ function normalize_(r) {
     lot: str_(r.lot || r.batch),
     part: str_(r.part || r.partNo),
     drums: drums,
-    drumNos: drums.map(function (d) { return d.no; }).join('/'),
+    drumNos: drums.map(function (d) { return d.no; }).join(LIST_SEP),
     main: str_(r.main),
     solv: str_(r.solv || r.solvent),
     hard: str_(r.hard || r.hardener),
@@ -261,7 +318,14 @@ function normalize_(r) {
     gun1: str_(r.gun1),
     gun2: str_(r.gun2),
     operatorId: operatorId,
-    operatorName: operatorName
+    operatorName: operatorName,
+    total: str_(r.total_drums != null ? r.total_drums : r.totalDrums),
+    solventType: str_(r.solvent_type || r.solventType),
+    hb: str_(r.hb != null ? r.hb : r.highBoil),
+    lb: str_(r.lb != null ? r.lb : r.lowBoil),
+    adjNote: str_(r.adj_note || r.adjNote),
+    anomalyItems: str_(r.anomaly_items || r.anomalyItems),
+    anomalyReason: str_(r.anomaly_reason || r.anomalyReason)
   };
 }
 
@@ -271,7 +335,7 @@ function recordToItems_(rec) {
   if (rec.part) parts[rec.part] = { v: rec.vendor, colors: rec.colorRaw ? [rec.colorRaw] : [], models: rec.modelList };
   return {
     parts: parts,
-    lots: rec.part && rec.lot ? [{ part: rec.part, lot: rec.lot }] : [],
+    lots: rec.part && rec.lot ? [{ part: rec.part, lot: rec.lot, total: rec.total }] : [],
     vendors: rec.vendor ? [rec.vendor] : [],
     models: rec.modelList,
     colors: rec.colorRaw ? [rec.colorRaw] : []
@@ -295,13 +359,17 @@ function getMaster_() {
     return { part: l.part, lot: l.lot, total: l.total, status: l.status };
   });
   var options = readOptions_(ss);
+  var rules = readRules_(ss);
   return {
     ok: true,
     needsSeed: !PropertiesService.getScriptProperties().getProperty(PROP_SEEDED),
     serverTime: nowStr_(),
     parts: parts,
     lots: lots,
-    options: options
+    options: options,
+    stock: computeStock_(ss),
+    rules: rules.rules,
+    ruleErrors: rules.errors
   };
 }
 
@@ -400,17 +468,31 @@ function addMaster_(items) {
     added.parts = newParts.length;
   }
 
-  var lotItems = Array.isArray(items.lots) ? items.lots : [];
+  // lots：新批號；totals：既有批號在平板上輸入的總桶數（Sheet 上該格空白才填，有值就不動）
+  var lotItems = (Array.isArray(items.lots) ? items.lots : []).concat(Array.isArray(items.totals) ? items.totals : []);
+  added.totals = 0;
   if (lotItems.length) {
     var ls = ensureSheet_(ss, SHEET_LOTS, LOT_FIELDS);
-    var haveLot = {};
-    readTable_(ss, SHEET_LOTS, LOT_FIELDS).forEach(function (l) { haveLot[lotKey_(l.part, l.lot)] = true; });
-    var newLots = [];
+    var rowOf = {}, totalOf = {};
+    readTable_(ss, SHEET_LOTS, LOT_FIELDS).forEach(function (l, i) {
+      var k = lotKey_(l.part, l.lot);
+      if (l.part && l.lot && !(k in rowOf)) { rowOf[k] = i + 2; totalOf[k] = l.total; }
+    });
+    var newLots = [], fresh = {};
     lotItems.forEach(function (it) {
-      var part = str_(it && it.part), lot = str_(it && it.lot);
-      if (!part || !lot || haveLot[lotKey_(part, lot)]) return;
-      haveLot[lotKey_(part, lot)] = true;
-      newLots.push({ part: part, lot: lot, total: '', status: '使用中', src: SOURCE_FIELD, added: today });
+      var part = str_(it && it.part), lot = str_(it && it.lot), total = posInt_(it && it.total);
+      if (!part || !lot) return;
+      var k = lotKey_(part, lot);
+      if (fresh[k]) { if (total && !fresh[k].total) fresh[k].total = total; return; }
+      if (k in rowOf) {
+        if (total && totalOf[k] == null) {
+          var cell = ls.sheet.getRange(rowOf[k], ls.map['總桶數']);
+          if (str_(cell.getDisplayValue()) === '') { cell.setValue(total); totalOf[k] = total; added.totals++; }
+        }
+        return;
+      }
+      fresh[k] = { part: part, lot: lot, total: total || '', status: '使用中', src: SOURCE_FIELD, added: today };
+      newLots.push(fresh[k]);
     });
     if (newLots.length) appendRows_(ls, LOT_FIELDS, newLots);
     added.lots = newLots.length;
@@ -463,6 +545,120 @@ function appendOptionIfMissing_(target, header, value, today) {
   ensureRows_(sh, row);
   sh.getRange(row, col).setNumberFormat('@').setValue(value).setBackground('#FFF2CC').setNote(SOURCE_FIELD + ' ' + today);
   return true;
+}
+
+/* ============================================================
+ * 批號庫存
+ * ============================================================ */
+
+// 依「桶號明細」逐桶彙總各件號＋批號的用量（已上傳的紀錄都在這裡，同一筆不會算兩次）
+function computeStock_(ss) {
+  var recs = {};
+  readTable_(ss, SHEET_MIX, [['紀錄ID', 'id', 'text'], ['塗料件號', 'part', 'text'], ['塗料批號', 'lot', 'text'],
+    ['主劑用量(KG)', 'main', 'num'], ['總桶數', 'total', 'num']]).forEach(function (r) { if (r.id) recs[r.id] = r; });
+  var drumRows = readTable_(ss, SHEET_DRUM, DRUM_FIELDS).filter(function (d) { return d.id; });
+  var drumCount = {};
+  drumRows.forEach(function (d) { drumCount[d.id] = (drumCount[d.id] || 0) + 1; });
+
+  var kgOf = {};
+  readTable_(ss, SHEET_PARTS, PART_FIELDS).forEach(function (p) { if (p.part && !(p.part.toUpperCase() in kgOf)) kgOf[p.part.toUpperCase()] = p.kg; });
+  var lotTotal = {};
+  readTable_(ss, SHEET_LOTS, LOT_FIELDS).forEach(function (l) {
+    var k = lotKey_(l.part, l.lot);
+    if (l.part && l.lot && !(k in lotTotal)) lotTotal[k] = { part: l.part, lot: l.lot, total: l.total };
+  });
+
+  var map = {};
+  var entry = function (part, lot) {
+    var k = lotKey_(part, lot);
+    return map[k] || (map[k] = { part: part, lot: lot, drums: {}, recTotal: null, lastDate: '' });
+  };
+  drumRows.forEach(function (d) {
+    var rec = recs[d.id] || {};
+    var part = d.part || rec.part, lot = d.lot || rec.lot;
+    var no = str_(d.no);
+    if (!part || !lot || !/^\d+$/.test(no)) return;   // 非數字的舊桶號不列入剩餘量
+    var n = String(Number(no));
+    var qty = d.qty != null ? d.qty : (drumCount[d.id] === 1 && rec.main != null ? rec.main : 0);
+    var e = entry(part, lot);
+    e.drums[n] = round3_((e.drums[n] || 0) + qty);
+    var t = d.total != null ? d.total : rec.total;
+    if (d.date >= e.lastDate) { e.lastDate = d.date; if (t != null) e.recTotal = t; }
+  });
+  Object.keys(lotTotal).forEach(function (k) { if (lotTotal[k].total != null) entry(lotTotal[k].part, lotTotal[k].lot); });
+
+  return Object.keys(map).map(function (k) {
+    var e = map[k];
+    var total = lotTotal[k] && lotTotal[k].total != null ? lotTotal[k].total : e.recTotal;
+    var kg = kgOf[e.part.toUpperCase()];
+    var calc = remaining_(e.drums, total, kg);
+    return { part: e.part, lot: e.lot, total: total, kg: kg == null ? null : kg, drums: e.drums,
+      maxDrum: calc.maxDrum, unopened: calc.unopened, remainKg: calc.remainKg, lastDate: e.lastDate };
+  }).sort(function (a, b) { return a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0; });
+}
+
+// 與前端相同的剩餘量公式
+function remaining_(drums, total, kg) {
+  var maxDrum = 0;
+  Object.keys(drums).forEach(function (n) { maxDrum = Math.max(maxDrum, Number(n)); });
+  var unopened = total == null ? null : Math.max(0, total - maxDrum);
+  var current = kg == null ? null : (maxDrum ? Math.max(0, kg - (drums[String(maxDrum)] || 0)) : 0);
+  var remainKg = unopened == null || kg == null ? null : round3_(unopened * kg + current);
+  return { maxDrum: maxDrum || null, unopened: unopened, remainKg: remainKg };
+}
+
+// 重算並整頁覆寫「批號庫存」（呼叫端已持有 ScriptLock）
+function updateStock_() {
+  var ss = SpreadsheetApp.getActive();
+  ensureRules_(ss);   // 沒重新執行 setupSheets 時，第一次上傳也會建立「異常規則」分頁並補齊紀錄分頁的新表頭
+  ensureSheet_(ss, SHEET_MIX, MIX_FIELDS);
+  ensureSheet_(ss, SHEET_DRUM, DRUM_FIELDS);
+  var st = ensureSheet_(ss, SHEET_STOCK, STOCK_FIELDS);
+  var rows = computeStock_(ss);
+  var lastRow = st.sheet.getLastRow(), lastCol = st.sheet.getLastColumn();
+  if (lastRow > 1 && lastCol) st.sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
+  if (rows.length) appendRows_(st, STOCK_FIELDS, rows);
+  return { ok: true, rows: rows.length };
+}
+
+/* ============================================================
+ * 異常規則
+ * ============================================================ */
+
+// 分頁不存在就建立；第一次建立時放 2 列範例（啟用＝N，不訂標準值）
+function ensureRules_(ss) {
+  var t = ensureSheet_(ss, SHEET_RULES, RULE_FIELDS);
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty(PROP_RULE_EXAMPLES)) {
+    if (t.sheet.getLastRow() < 2) appendRows_(t, RULE_FIELDS, RULE_EXAMPLES);
+    props.setProperty(PROP_RULE_EXAMPLES, nowStr_());
+  }
+  return t;
+}
+
+function readRules_(ss) {
+  var rules = [], errors = [];
+  readTable_(ss, SHEET_RULES, RULE_FIELDS).forEach(function (r, i) {
+    var row = i + 2;
+    if (!/^(Y|YES|是|TRUE|1|啟用)$/i.test(r.on)) return;      // 啟用不是 Y 的列不檢查
+    var bad = function (why) { errors.push('第 ' + row + ' 列：' + why); };
+    if (RULE_ITEMS.indexOf(r.item) < 0) return bad('檢查項目「' + r.item + '」不是 ' + RULE_ITEMS.join('、') + ' 之一');
+    var lo = parseLimit_(r.lo), hi = parseLimit_(r.hi);
+    if (lo === undefined) return bad('下限「' + r.lo + '」不是數字');
+    if (hi === undefined) return bad('上限「' + r.hi + '」不是數字');
+    if (lo == null && hi == null) return bad('下限與上限至少要填一個');
+    if (lo != null && hi != null && lo > hi) return bad('下限 ' + lo + ' 大於上限 ' + hi);
+    rules.push({ part: r.part, solvent: r.solvent, item: r.item, lo: lo, hi: hi, msg: r.msg, en: r.en, row: row });
+  });
+  return { rules: rules, errors: errors };
+}
+
+// 空白 → null；數字 → number；其他 → undefined（填錯）
+function parseLimit_(v) {
+  v = str_(v);
+  if (v === '') return null;
+  var n = Number(v.replace(',', '.'));
+  return isFinite(n) ? n : undefined;
 }
 
 /* ============================================================
@@ -562,6 +758,13 @@ function appendRows_(target, fields, objs) {
 }
 
 function str_(v) { return v == null ? '' : String(v).trim(); }
+
+function round3_(x) { return Math.round(x * 1000) / 1000; }
+
+function posInt_(v) {
+  var n = Number(str_(v));
+  return isFinite(n) && n > 0 && Math.floor(n) === n ? n : null;
+}
 
 function splitList_(v) {
   return str_(v).split(/[、,，]/).map(str_).filter(Boolean);  // 不用 /：顏色有「089 C/B」

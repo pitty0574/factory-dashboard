@@ -79,8 +79,18 @@ input.fld{display:block}
   border:1.5px solid var(--line);border-radius:12px;background:var(--bg);min-height:52px}
 .hint{font-size:16px;color:var(--ink2);margin-top:4px;min-height:22px}
 .hint.warn{color:var(--warn);font-weight:600}
-.drum{display:grid;grid-template-columns:1fr 1fr 48px;gap:8px;margin-bottom:8px;align-items:center}
-.drum.single{grid-template-columns:1fr 48px}
+.drum{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr) 48px;gap:8px;margin-bottom:8px;align-items:center}
+.drum.single{grid-template-columns:auto minmax(0,1fr) auto 48px}
+.drum .lbl{font-size:18px;color:var(--ink2);white-space:nowrap}
+.drumtop{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:8px}
+.drumtop .tot{width:150px}
+.stock{font-size:18px;font-weight:600;margin-top:6px}
+.stock .sub{font-size:16px;font-weight:400;color:var(--ink2)}
+.rec.abn{background:var(--warn-bg);border-left:6px solid var(--warn);padding-left:10px;border-radius:8px;margin:4px 0}
+.rec .abn-l{grid-column:2 / -1;color:var(--warn);font-weight:700;font-size:16px}
+.vio{border:1.5px solid var(--warn);border-radius:12px;padding:10px 12px;margin:8px 0;background:var(--warn-bg)}
+.vio b{color:var(--warn)}
+.req{color:var(--warn)}
 .x{min-height:48px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);font-size:20px;cursor:pointer}
 .actions{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
 .actions .primary{flex:1 1 220px;min-height:64px;font-size:22px}
@@ -158,18 +168,35 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
     </div>
 
     <div style="margin-bottom:12px">
-      <label class="f">桶號</label>
+      <div class="drumtop">
+        <div class="tot"><label class="f" for="fTotal">總桶數 <span class="en">Total drums</span></label><input class="fld" id="fTotal" inputmode="numeric" autocomplete="off"></div>
+        <button class="btn small" id="nextDrum">換下一桶 <span class="en">Next drum</span> ＋1</button>
+        <button class="btn small" id="addDrum">＋ 加一桶 <span class="en">Add drum</span></button>
+      </div>
+      <label class="f">桶號 <span class="en">Drum No.</span></label>
       <div id="drums"></div>
-      <button class="btn small" id="addDrum">＋ 加一桶</button>
+      <div class="stock" id="stockHint"></div>
+      <div class="hint warn" id="drumWarn"></div>
     </div>
 
     <div class="grid g3" id="amounts" style="margin-bottom:4px">
       <div><label class="f" for="fMain">主劑 (KG)</label><input class="fld" id="fMain" inputmode="decimal" autocomplete="off"></div>
       <div><label class="f" for="fSolv">溶劑 (KG)</label><input class="fld" id="fSolv" inputmode="decimal" autocomplete="off"></div>
       <div><label class="f" for="fHard">硬化劑 (KG)</label><input class="fld" id="fHard" inputmode="decimal" autocomplete="off"></div>
-      <div id="adjBox" hidden><label class="f" for="fAdj">調整劑 (KG)</label><input class="fld" id="fAdj" inputmode="decimal" autocomplete="off"></div>
     </div>
     <div class="hint" id="ratioHint"></div>
+    <div style="margin:8px 0">
+      <label class="f">溶劑種類 <span class="en">Solvent type</span> <span class="req">*</span></label>
+      <div class="chips" id="solvChips"></div>
+    </div>
+    <details id="addBox">
+      <summary>＋調整劑 <span class="en">&nbsp;Additives (optional)</span></summary>
+      <div class="grid g3">
+        <div><label class="f" for="fHb">高沸添加量 <span class="en">High-boiling (g)</span></label><input class="fld" id="fHb" inputmode="decimal" autocomplete="off"></div>
+        <div><label class="f" for="fLb">低沸添加量 <span class="en">Low-boiling (g)</span></label><input class="fld" id="fLb" inputmode="decimal" autocomplete="off"></div>
+        <div><label class="f" for="fAdjNote">調整劑備註 <span class="en">Additive note</span></label><input class="fld" id="fAdjNote" autocomplete="off"></div>
+      </div>
+    </details>
 
     <div class="grid g2" style="margin:8px 0 12px">
       <div><label class="f" for="fVisc">粘度 (秒)</label><input class="fld" id="fVisc" inputmode="decimal" autocomplete="off" placeholder="例 12.5"><div class="hint" id="viscHint"></div></div>
@@ -252,8 +279,10 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() 
 const pad = n => String(n).padStart(2,'0');
 const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
-const fresh = () => ({ time: nowHM(), temp: lastTemp, vendor: '', lot: '', part: '', drums: [{no:'',qty:''}],
-  main:'', solv:'', hard:'', adj:'', visc:'', imp:'', models:[], esd:false, color:'', gun1:'', gun2:'' });
+let lastSolvent = '';
+const fresh = () => ({ time: nowHM(), temp: lastTemp, vendor: '', lot: '', part: '', drums: [{no:'',qty:''}], total: '',
+  main:'', solv:'', hard:'', adj:'', visc:'', imp:'', models:[], esd:false, color:'', gun1:'', gun2:'',
+  solvent: lastSolvent, hb:'', lb:'', adjNote:'' });
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 const r3 = x => Number(x.toFixed(3));
 
@@ -267,7 +296,7 @@ const fmtTime = ms => { const d = new Date(ms); return d.getFullYear() + '-' + p
  * 內嵌 MASTER 只在從未下載過時當備援；M＝實際使用的合併結果
  */
 let SM = null;
-let LM = { parts: {}, lots: [], vendors: [], models: [], colors: [] };
+let LM = { parts: {}, lots: [], totals: [], vendors: [], models: [], colors: [] };   // totals：平板上輸入的總桶數
 let M = null;
 const LOT_OFF = /^(停用|用完|N|否)$/i;
 
@@ -288,8 +317,11 @@ function masterFromServer(j){
   });
   j.lots.forEach(l => { (lots[l.part] = lots[l.part] || []).push({ lot: l.lot, total: l.total, status: l.status || '' }); });
   const o = j.options || {};
+  const stock = {};
+  (j.stock || []).forEach(x => { stock[lotKeyC(x.part, x.lot)] = { total: x.total, drums: x.drums || {}, lastDate: x.lastDate || '' }; });
   return { parts, lots, vendors: o.vendors || [], models: o.models || [], colors: o.colors || [],
-    solvents: (o.solvents && o.solvents.length) ? o.solvents : ['冬季型', '夏季型'] };
+    solvents: (o.solvents && o.solvents.length) ? o.solvents : ['冬季型', '夏季型'],
+    stock: Array.isArray(j.stock) ? stock : null, rules: j.rules || [], ruleErrors: j.ruleErrors || [] };
 }
 function rebuildMaster(){
   const base = SM ? SM.data : embeddedMaster();
@@ -306,7 +338,7 @@ function rebuildMaster(){
   M = { parts, lots, vendors: merge(base.vendors, LM.vendors), models: merge(base.models, LM.models),
     colors: merge(base.colors, LM.colors), solvents: base.solvents };
 }
-const hasLocal = () => Object.keys(LM.parts).length + LM.lots.length + LM.vendors.length + LM.models.length + LM.colors.length > 0;
+const hasLocal = () => Object.keys(LM.parts).length + LM.lots.length + LM.totals.length + LM.vendors.length + LM.models.length + LM.colors.length > 0;
 // 現場新增：主檔沒有才記到 LM；已存在（不分大小寫）就不動
 async function addLocal(kind, value, extra){
   value = String(value || '').trim(); if(!value) return;
@@ -329,8 +361,149 @@ function pruneLocal(){
   const d = SM.data;
   Object.keys(LM.parts).forEach(code => { if(Object.keys(d.parts).some(k => same(k, code))) delete LM.parts[code]; });
   LM.lots = LM.lots.filter(({ part, lot }) => !(d.lots[part] || []).some(x => same(x.lot, lot)));
+  LM.totals = LM.totals.filter(({ part, lot }) => !(d.lots[part] || []).some(x => same(x.lot, lot) && x.total != null));
   ['vendors', 'models', 'colors'].forEach(k => { LM[k] = LM[k].filter(v => !d[k].some(x => same(x, v))); });
 }
+/* ---------- 桶號與剩餘量 ----------
+ * 用量來源：下載的「批號庫存」彙總（Sheet 上已上傳的紀錄）＋平板上「還沒算進彙總」的紀錄
+ *   （未上傳，或在上次下載之後才上傳成功的）；同一筆不會同時算在兩邊
+ * 未開桶數＝總桶數－已使用的最大桶號；目前這桶剩餘＝每桶淨重－該桶累計用量（最低 0）；
+ * 該批剩餘KG＝未開桶數×每桶淨重＋目前這桶剩餘；每桶淨重一律以件號查塗料主檔，空白時只算桶數
+ */
+const lotKeyC = (part, lot) => String(part ?? '').trim().toUpperCase() + '\u0001' + String(lot ?? '').trim().toUpperCase();
+const drumNo = v => { const t = String(v ?? '').trim(); return /^\d+$/.test(t) ? Number(t) : null; };
+// 一筆紀錄各桶用量 [[桶號, KG]]；單桶沒填用量時＝主劑用量
+function recDrumUsage(r){
+  const ds = (r.drums || []).filter(d => String(d.no ?? '').trim() !== '');
+  return ds.map(d => [drumNo(d.no), num(d.qty) ?? (ds.length === 1 ? (num(r.main) ?? 0) : 0)]).filter(([n]) => n);
+}
+function countedInSummary(r){
+  if(!SM || !SM.data.stock || !r.synced) return false;
+  const t = Date.parse(r.synced_at || '');
+  return !isNaN(t) && t <= SM.at;
+}
+function lotTotal(part, lot){
+  const m = (M.lots[part] || []).find(x => same(x.lot, lot));
+  if(m && m.total != null) return m.total;
+  const t = LM.totals.find(x => same(x.part, part) && same(x.lot, lot));
+  if(t) return t.total;
+  const st = SM && SM.data.stock && SM.data.stock[lotKeyC(part, lot)];
+  if(st && st.total != null) return st.total;
+  const last = records.filter(r => same(r.part, part) && same(r.lot, lot) && num(r.total_drums)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return last ? num(last.total_drums) : null;
+}
+function stockInfo(part, lot, extra){
+  const st = SM && SM.data.stock && SM.data.stock[lotKeyC(part, lot)];
+  const drums = { ...(st ? st.drums : {}) };
+  const add = r => recDrumUsage(r).forEach(([n, kg]) => { drums[n] = r3((drums[n] || 0) + kg); });
+  records.filter(r => same(r.part, part) && same(r.lot, lot) && !countedInSummary(r)).forEach(add);
+  if(extra) add(extra);
+  const total = extra && num(extra.total_drums) ? num(extra.total_drums) : lotTotal(part, lot);
+  const p = M.parts[part] || Object.entries(M.parts).find(([k]) => same(k, part))?.[1];
+  const kg = p && p.kg != null && p.kg > 0 ? p.kg : null;
+  const maxDrum = Math.max(0, ...Object.keys(drums).map(Number));
+  const unopened = total != null ? Math.max(0, total - maxDrum) : null;
+  const current = kg != null ? (maxDrum ? Math.max(0, kg - (drums[maxDrum] || 0)) : 0) : null;
+  const remainKg = unopened != null && kg != null ? r3(unopened * kg + current) : null;
+  return { drums, total, kg, maxDrum, unopened, current, remainKg };
+}
+function stockText(i){
+  if(i.total == null) return '尚未設定總桶數 <span class="en">Total drums not set</span>';
+  if(i.kg == null) return `本批剩 ${i.unopened} 桶未開 <span class="en">${i.unopened} unopened drums</span><br><span class="sub">每桶淨重尚未設定，無法估算 KG <span class="en">Net weight per drum not set</span></span>`;
+  return `本批剩 ${i.unopened} 桶未開，約 ${i.remainKg} KG <span class="en">${i.unopened} unopened drums, ≈${i.remainKg} KG left</span>`;
+}
+// 桶號大於總桶數、跳號、累計用量超過每桶淨重 → 提示（仍可儲存）
+function drumWarnings(i, drums, main){
+  const w = [], multi = drums.length > 1, nums = drums.map(d => drumNo(d.no)).filter(Boolean);
+  drums.forEach(d => {
+    const n = drumNo(d.no); if(!n) return;
+    const qty = multi ? (num(d.qty) ?? 0) : (num(main) ?? 0);
+    if(i.total != null && n > i.total) w.push(`第 ${n} 桶大於總桶數 ${i.total} <span class="en">Drum ${n} exceeds total ${i.total}</span>`);
+    if(n > i.maxDrum + 1 && !nums.includes(n - 1)) w.push(i.maxDrum
+      ? `跳號：目前用到第 ${i.maxDrum} 桶 <span class="en">Skipped drums (last used: ${i.maxDrum})</span>`
+      : `跳號：此批號還沒用過，通常從第 1 桶開始 <span class="en">New lot — usually starts at drum 1</span>`);
+    const sum = r3((i.drums[n] || 0) + qty);
+    if(i.kg != null && sum > i.kg + 1e-9) w.push(`第 ${n} 桶累計 ${sum} KG，超過每桶淨重 ${i.kg} KG <span class="en">Drum ${n} total ${sum} KG exceeds ${i.kg} KG</span>`);
+  });
+  return [...new Set(w)];
+}
+// 選定批號後：總桶數自動帶入，桶號帶入目前使用中的桶（還沒用過就是第 1 桶）
+function setLotDefaults(){
+  if(!f.part || !f.lot){ f.total = ''; f.drums = [{ no: '', qty: '' }]; return; }
+  const i = stockInfo(f.part, f.lot);
+  f.total = i.total != null ? String(i.total) : '';
+  f.drums = [{ no: String(i.maxDrum || 1), qty: '' }];
+}
+function formRecord(){
+  const ds = f.drums.filter(d => String(d.no).trim() !== '').map(d => ({ no: String(d.no).trim(), qty: d.qty }));
+  if(ds.length === 1) ds[0].qty = f.main;   // 單桶：該桶用量＝主劑用量
+  return { part: f.part, lot: f.lot, main: f.main, drums: ds, total_drums: f.total };
+}
+function drawStock(){
+  const box = $('stockHint'), warn = $('drumWarn');
+  if(!f.part || !f.lot){ box.innerHTML = ''; warn.innerHTML = ''; return; }
+  const now = stockInfo(f.part, f.lot);
+  const fr = formRecord();
+  let html = stockText(now);
+  if(num(f.main) !== null && fr.drums.length){
+    const after = stockInfo(f.part, f.lot, fr);
+    if(after.total != null && after.kg != null) html += `<br><span class="sub">這筆存檔後約 ${after.remainKg} KG <span class="en">After this entry ≈${after.remainKg} KG</span></span>`;
+  }
+  box.innerHTML = html;
+  warn.innerHTML = drumWarnings({ ...now, total: num(f.total) ?? now.total }, f.drums, f.main).join('<br>');
+}
+
+/* ---------- 異常規則（Sheet「異常規則」下載到平板；指定件號的規則優先於全部適用的規則） ---------- */
+const RULE_ITEMS = ['溶劑比例', '硬化劑比例', '粘度', '阻抗值', '塗料溫度', '高沸添加量', '低沸添加量'];
+const RULE_EN = { '溶劑比例': 'Solvent ratio', '硬化劑比例': 'Hardener ratio', '粘度': 'Viscosity', '阻抗值': 'Resistance', '塗料溫度': 'Paint temp.', '高沸添加量': 'High-boiling', '低沸添加量': 'Low-boiling' };
+const ratioOf = (x, main) => { const a = num(x), m = num(main); return a !== null && m ? r3(a / m) : null; };
+const RULE_VAL = {
+  '溶劑比例': r => ratioOf(r.solv, r.main), '硬化劑比例': r => ratioOf(r.hard, r.main), '粘度': r => num(r.visc),
+  '阻抗值': r => num(r.imp), '塗料溫度': r => num(r.temp), '高沸添加量': r => num(r.hb), '低沸添加量': r => num(r.lb)
+};
+const rangeText = r => r.lo != null && r.hi != null ? `${r.lo} – ${r.hi}` : r.lo != null ? `≥ ${r.lo}` : `≤ ${r.hi}`;
+function checkRules(rec){
+  const rules = ((SM && SM.data.rules) || []).filter(r => !r.solvent || same(r.solvent, rec.solvent_type));
+  const out = [];
+  RULE_ITEMS.forEach(item => {
+    const v = RULE_VAL[item](rec); if(v === null) return;
+    const mine = rules.filter(r => r.item === item && r.part && same(r.part, rec.part));
+    const use = mine.length ? mine : rules.filter(r => r.item === item && !r.part);
+    use.forEach(r => { if((r.lo != null && v < r.lo) || (r.hi != null && v > r.hi)) out.push({ item, v, r }); });
+  });
+  return out;
+}
+const REASONS = ['依現場需求調整', '溫度影響', '主管指示', '量測後重調'];
+const REASON_EN = { '依現場需求調整': 'Adjusted for floor needs', '溫度影響': 'Temperature effect', '主管指示': 'Supervisor instruction', '量測後重調': 'Re-adjusted after measuring' };
+// 超出標準 → 顯示實際值與範圍，必須選異常原因才能儲存；取消回傳 null
+function askAnomaly(vios){
+  return new Promise(resolve => {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="超出標準"><header><h3>⚠ 超出標準 <span class="en">Out of standard</span></h3><button class="btn small" data-x>取消 <span class="en">Cancel</span></button></header>
+      <div class="list">${vios.map(x => `<div class="vio"><b>${esc(x.item)} <span class="en">${esc(RULE_EN[x.item])}</span></b><br>
+        實際 Actual：<b>${esc(x.v)}</b>　標準 Standard：${esc(rangeText(x.r))}
+        ${x.r.msg ? `<br>${esc(x.r.msg)}` : ''}${x.r.en ? `<br><span class="en">${esc(x.r.en)}</span>` : ''}</div>`).join('')}
+        <label class="f">異常原因（必填）<span class="en">Reason (required)</span></label>
+        <div class="chips" data-r>${REASONS.map(t => `<button class="chip" aria-pressed="false" data-v="${esc(t)}">${esc(t)} <span class="en">${esc(REASON_EN[t])}</span></button>`).join('')}
+          <button class="chip" aria-pressed="false" data-v="其他">其他（自行輸入）<span class="en">Other</span></button></div>
+        <input class="fld" data-other placeholder="請輸入原因 Enter reason" hidden style="margin-top:8px"></div>
+      <footer><button class="btn primary" data-ok disabled>確認並儲存 <span class="en">Confirm &amp; save</span></button></footer></div>`;
+    document.body.appendChild(ov);
+    let pickd = '';
+    const other = ov.querySelector('[data-other]'), ok = ov.querySelector('[data-ok]');
+    const upd = () => { ok.disabled = !pickd || (pickd === '其他' && !other.value.trim()); };
+    ov.querySelectorAll('[data-r] .chip').forEach(b => b.onclick = () => {
+      pickd = b.dataset.v; ov.querySelectorAll('[data-r] .chip').forEach(x => x.setAttribute('aria-pressed', x === b));
+      other.hidden = pickd !== '其他'; if(!other.hidden) other.focus(); upd(); });
+    other.oninput = upd;
+    const close = v => { ov.remove(); resolve(v); };
+    ov.querySelector('[data-x]').onclick = () => close(null);
+    ok.onclick = () => close({
+      items: vios.map(x => `${x.item} ${x.v}（${rangeText(x.r)}）`).join('；'),
+      reason: pickd === '其他' ? '其他：' + other.value.trim() : pickd });
+  });
+}
+
 function drawData(){
   const p = $('dataPill');
   p.innerHTML = SM ? `資料更新於 ${fmtTime(SM.at)} <span class="en">Data updated</span>` : '內建資料 <span class="en">Built-in data</span>';
@@ -452,25 +625,36 @@ function render(){
   setBtn($('fModels'), f.models.join('、'), '選擇車型');
   setBtn($('fColor'), f.color, '選擇顏色');
   $('fEsd').checked = f.esd;
-  ['Main:main','Solv:solv','Hard:hard','Adj:adj','Visc:visc','Gun1:gun1','Gun2:gun2'].forEach(p => { const [k, key] = p.split(':'); $('f'+k).value = f[key]; });
+  ['Main:main','Solv:solv','Hard:hard','Visc:visc','Gun1:gun1','Gun2:gun2','Total:total','Hb:hb','Lb:lb','AdjNote:adjNote'].forEach(p => { const [k, key] = p.split(':'); $('f'+k).value = f[key]; });
   $('fSolv').classList.toggle('suggested', !touched.solv && f.solv !== '');
   $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== '');
-  $('adjBox').hidden = !S.showAdj; $('gunBox').hidden = !S.showGun;
-  drawDrums(); drawImp(); drawHints();
+  $('gunBox').hidden = !S.showGun;
+  if(f.hb || f.lb || f.adjNote) $('addBox').open = true;
+  drawDrums(); drawImp(); drawSolv(); drawHints();
 }
 function drawDrums(){
   const box = $('drums'); box.innerHTML = '';
   const multi = f.drums.length > 1;
   f.drums.forEach((d, i) => {
     const row = document.createElement('div'); row.className = 'drum' + (multi ? '' : ' single');
-    row.innerHTML = `<input class="fld" inputmode="numeric" placeholder="桶號" aria-label="桶號 ${i+1}" value="${d.no}">` +
-      (multi ? `<input class="fld" inputmode="decimal" placeholder="該桶用量 KG" aria-label="該桶用量" value="${d.qty}">` : '') +
+    row.innerHTML = `<span class="lbl">第</span><input class="fld" inputmode="numeric" placeholder="桶號 No." aria-label="桶號 ${i+1}" value="${esc(d.no)}">` +
+      `<span class="lbl">桶 / ${esc(f.total || '?')}</span>` +
+      (multi ? `<input class="fld" inputmode="decimal" placeholder="該桶用量 KG" aria-label="該桶用量" value="${esc(d.qty)}">` : '') +
       `<button class="x" aria-label="移除這桶" ${f.drums.length === 1 ? 'hidden' : ''}>✕</button>`;
     const ins = row.querySelectorAll('input');
-    ins[0].oninput = e => d.no = e.target.value;
-    if(ins[1]) ins[1].oninput = e => d.qty = e.target.value;
+    ins[0].oninput = e => { d.no = e.target.value.replace(/\D/g, ''); if(d.no !== e.target.value) e.target.value = d.no; drawStock(); };
+    if(ins[1]) ins[1].oninput = e => { d.qty = e.target.value; drawStock(); };
     row.querySelector('.x').onclick = () => { f.drums.splice(i, 1); drawDrums(); };
     box.appendChild(row);
+  });
+  drawStock();
+}
+function drawSolv(){
+  const box = $('solvChips'); box.innerHTML = '';
+  M.solvents.forEach(v => {
+    const b = document.createElement('button'); b.className = 'chip'; b.textContent = v; b.setAttribute('aria-pressed', f.solvent === v);
+    b.onclick = () => { f.solvent = v; drawSolv(); };
+    box.appendChild(b);
   });
 }
 function drawImp(){
@@ -506,7 +690,7 @@ function choosePart(code){
   f.part = code; const p = M.parts[code];
   touched = {solv:false, hard:false};
   if(p){ f.vendor = p.v || f.vendor; f.lot = lotOptions(code)[0] || ''; }
-  applyRatio(); render();
+  setLotDefaults(); applyRatio(); render();
 }
 function applyRatio(){
   const p = partInfo(), m = num(f.main);
@@ -536,7 +720,7 @@ $('fLot').onclick = async () => {
   const local = new Set((M.lots[f.part] || []).filter(l => l.local).map(l => l.lot));
   const opts = lotOptions(f.part).map(v => ({value:v, subHtml: local.has(v) ? localTag : ''}));
   const r = await pick({title:'塗料批號 <span class="en">Lot No.</span>（最近使用的排在前面）', options: opts, selected:[f.lot], allowNew:true, newLabel:'新批號 New lot'});
-  if(r){ f.lot = r[0]; await addLocal('lot', f.lot, { part: f.part }); render(); }
+  if(r){ f.lot = r[0]; await addLocal('lot', f.lot, { part: f.part }); setLotDefaults(); render(); }
 };
 $('fModels').onclick = async () => {
   const p = partInfo(); const first = p ? p.models : [];
@@ -552,12 +736,23 @@ $('fColor').onclick = async () => {
 };
 $('btnOp').onclick = () => chooseOp();
 $('fEsd').onchange = e => f.esd = e.target.checked;
-$('addDrum').onclick = () => { f.drums.push({no:'',qty:''}); drawDrums(); };
-$('fMain').oninput = e => { f.main = e.target.value; applyRatio(); $('fSolv').value = f.solv; $('fHard').value = f.hard;
+$('addDrum').onclick = () => {
+  const last = drumNo(f.drums[f.drums.length - 1].no);
+  if(f.drums.length === 1 && num(f.main) !== null && f.drums[0].qty === '') f.drums[0].qty = f.main;   // 原本單桶的用量帶到第一桶
+  f.drums.push({ no: last ? String(last + 1) : '', qty: '' }); drawDrums();
+};
+$('nextDrum').onclick = () => {
+  const d = f.drums[f.drums.length - 1], n = drumNo(d.no);
+  d.no = String((n || 0) + 1); drawDrums();
+};
+$('fTotal').oninput = e => { f.total = e.target.value.replace(/\D/g, ''); if(f.total !== e.target.value) e.target.value = f.total; drawDrums(); };
+$('fHb').oninput = e => f.hb = e.target.value;
+$('fLb').oninput = e => f.lb = e.target.value;
+$('fAdjNote').oninput = e => f.adjNote = e.target.value;
+$('fMain').oninput = e => { f.main = e.target.value; applyRatio(); $('fSolv').value = f.solv; $('fHard').value = f.hard; drawStock();
   $('fSolv').classList.toggle('suggested', !touched.solv && f.solv !== ''); $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== ''); };
 $('fSolv').oninput = e => { f.solv = e.target.value; touched.solv = true; e.target.classList.remove('suggested'); };
 $('fHard').oninput = e => { f.hard = e.target.value; touched.hard = true; e.target.classList.remove('suggested'); };
-$('fAdj').oninput = e => f.adj = e.target.value;
 $('fVisc').oninput = e => { f.visc = e.target.value; drawHints(); };
 $('fGun1').oninput = e => f.gun1 = e.target.value;
 $('fGun2').oninput = e => f.gun2 = e.target.value;
@@ -578,13 +773,30 @@ $('btnSave').onclick = async () => {
   const miss = [];
   if(!f.part) miss.push('件號'); if(!f.lot) miss.push('批號'); if(num(f.main) === null) miss.push('主劑用量');
   if(num(f.visc) === null) miss.push('粘度'); if(!f.models.length) miss.push('車型'); if(!f.color) miss.push('顏色');
+  if(!f.solvent) miss.push('溶劑種類');
   if(miss.length){ toast('還缺：' + miss.join('、')); return; }
+  const fr = formRecord();
   const rec = { id: uid(), device_id: deviceId, created_at: new Date().toISOString(), date: today(), time: f.time, temp: f.temp,
-    vendor: f.vendor, lot: f.lot, part: f.part, drums: f.drums.filter(d => d.no.trim() !== ''), main: f.main, solv: f.solv, hard: f.hard, adj: f.adj,
+    vendor: f.vendor, lot: f.lot, part: f.part, drums: fr.drums, total_drums: f.total, main: f.main, solv: f.solv, hard: f.hard, adj: f.adj,
     visc: f.visc, imp: f.imp, models: [...f.models], esd: f.esd, color: f.color, gun1: f.gun1, gun2: f.gun2,
+    solvent_type: f.solvent, hb: f.hb, lb: f.lb, adj_note: f.adjNote.trim(), anomaly_items: '', anomaly_reason: '',
     operator_id: op.id, operator_name: opName(op.id) || op.name || '', operator_found: !!(opName(op.id) || op.name), synced: false };
+  const vios = checkRules(rec);
+  if(vios.length){
+    const a = await askAnomaly(vios);
+    if(!a) return;   // 取消：不儲存，回到表單
+    rec.anomaly_items = a.items; rec.anomaly_reason = a.reason;
+  }
+  const warns = drumWarnings({ ...stockInfo(f.part, f.lot), total: num(f.total) ?? lotTotal(f.part, f.lot) }, f.drums, f.main);
   await Store.put(rec); records.push(rec);
+  // 總桶數：Sheet 上還沒有才記下來，上傳時補進批號主檔（不覆蓋）
+  if(num(f.total) && lotTotal(f.part, f.lot) !== num(f.total) && !(M.lots[f.part] || []).some(x => same(x.lot, f.lot) && x.total != null)){
+    LM.totals = [...LM.totals.filter(x => !(same(x.part, f.part) && same(x.lot, f.lot))), { part: f.part, lot: f.lot, total: num(f.total) }];
+    await Store.set('localMaster', LM);
+  }
   lastTemp = f.temp; await Store.set('lastTemp', lastTemp);
+  lastSolvent = f.solvent; await Store.set('lastSolvent', lastSolvent);
+  if(warns.length) setTimeout(() => toast('已儲存，請留意：' + warns.map(w => w.replace(/<[^>]+>.*?<\/span>/g, '').trim()).join('；')), 2300);
   const count = records.filter(r => r.date === today()).length;
   f = fresh(); touched = {solv:false, hard:false}; render(); drawList();
   toast(`已儲存（今日第 ${count} 筆）`);
@@ -604,10 +816,12 @@ function drawList(){
   const box = $('recList'); box.innerHTML = '';
   if(!show.length){ box.innerHTML = `<div class="empty-note">${tab === 'today' ? '今天還沒有紀錄，從左邊開始填寫。' : '沒有待上傳的紀錄。'}</div>`; return; }
   show.forEach(r => {
-    const d = document.createElement('div'); d.className = 'rec';
-    const drum = r.drums.length ? ` ・ 桶 ${r.drums.map(x => x.no).join('/')}` : '';
+    const d = document.createElement('div'); d.className = 'rec' + (r.anomaly_items ? ' abn' : '');
+    const tot = num(r.total_drums);
+    const drum = r.drums.length ? ` ・ 桶 ${r.drums.map(x => x.no + (tot ? '/' + tot : '')).join('、')}` : '';
     d.innerHTML = `<span class="t">${esc(r.time)}</span><span class="m">${esc(r.part)} ${esc(fullColor(r))}</span><span class="st ${r.synced ? 'd' : 'p'}">${r.synced ? '已上傳' : '未上傳'}</span>
-      <span class="s">${esc(r.vendor)} ${esc(r.lot)}${esc(drum)} ・ 粘度 ${esc(r.visc)}${r.imp !== '' ? ' ・ 阻抗 ' + esc(r.imp) : ''} ・ ${esc(r.models.join('、'))}${r.operator_id ? ' ・ 👤 ' + esc(r.operator_id + ' ' + (r.operator_name || '')) : ''}</span>`;
+      <span class="s">${esc(r.vendor)} ${esc(r.lot)}${esc(drum)} ・ 粘度 ${esc(r.visc)}${r.imp !== '' ? ' ・ 阻抗 ' + esc(r.imp) : ''} ・ ${esc(r.models.join('、'))}${r.solvent_type ? ' ・ ' + esc(r.solvent_type) : ''}${r.operator_id ? ' ・ 👤 ' + esc(r.operator_id + ' ' + (r.operator_name || '')) : ''}</span>
+      ${r.anomaly_items ? `<span class="abn-l">⚠ 異常 <span class="en">Abnormal</span>：${esc(r.anomaly_items)} ・ ${esc(r.anomaly_reason)}</span>` : ''}`;
     if(!r.synced && !uploading){ const del = document.createElement('button'); del.className = 'btn small danger'; del.textContent = '刪除'; del.style.gridColumn = '2'; del.style.justifySelf = 'start';
       del.onclick = async () => { if(confirm('刪除這筆未上傳的紀錄？')){ await Store.del(r.id); records = records.filter(x => x.id !== r.id); drawList(); } }; d.appendChild(del); }
     box.appendChild(d);
@@ -617,11 +831,12 @@ $('tabToday').onclick = () => { tab = 'today'; drawList(); };
 $('tabPending').onclick = () => { tab = 'pending'; drawList(); };
 
 function csv(rows){
-  const head = ['日期','調漆時間','塗料溫度','廠商','塗料批號','塗料件號','桶號','主劑用量(KG)','溶劑用量(KG)','硬化劑用量(KG)','調整劑用量(KG)','粘度(秒)','阻抗值(MΩ)','車型別','顏色','噴槍1','噴槍2','紀錄ID','裝置ID','建立時間','已上傳','操作人員工號','操作人員姓名'];
+  const head = ['日期','調漆時間','塗料溫度','廠商','塗料批號','塗料件號','桶號','主劑用量(KG)','溶劑用量(KG)','硬化劑用量(KG)','調整劑用量(KG)','粘度(秒)','阻抗值(MΩ)','車型別','顏色','噴槍1','噴槍2','紀錄ID','裝置ID','建立時間','已上傳','操作人員工號','操作人員姓名','總桶數','溶劑種類','高沸添加量(g)','低沸添加量(g)','調整劑備註','異常項目','異常原因'];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const keep0 = v => /^0\d/.test(String(v ?? '')) ? '="' + String(v).replace(/"/g, '""') + '"' : q(v);  // Excel 開啟時保留開頭 0
-  const lines = rows.map(r => [q(r.date), q(r.time), q(r.temp), q(r.vendor), keep0(r.lot), q(r.part), keep0(r.drums.map(d => d.no).join('/')), q(r.main), q(r.solv), q(r.hard), q(r.adj), q(r.visc), q(r.imp),
-    q(r.models.join('、')), q(fullColor(r)), q(r.gun1), q(r.gun2), q(r.id), q(r.device_id), q(r.created_at), q(r.synced ? 'Y' : 'N'), keep0(r.operator_id || ''), q(r.operator_name || '')].join(','));
+  const lines = rows.map(r => [q(r.date), q(r.time), q(r.temp), q(r.vendor), keep0(r.lot), q(r.part), keep0(r.drums.map(d => d.no).join('、')), q(r.main), q(r.solv), q(r.hard), q(r.adj), q(r.visc), q(r.imp),
+    q(r.models.join('、')), q(fullColor(r)), q(r.gun1), q(r.gun2), q(r.id), q(r.device_id), q(r.created_at), q(r.synced ? 'Y' : 'N'), keep0(r.operator_id || ''), q(r.operator_name || ''),
+    q(r.total_drums ?? ''), q(r.solvent_type ?? ''), q(r.hb ?? ''), q(r.lb ?? ''), q(r.adj_note ?? ''), q(r.anomaly_items ?? ''), q(r.anomaly_reason ?? '')].join(','));
   return '\ufeff' + [head.map(q).join(','), ...lines].join('\r\n');
 }
 function download(name, text, type){
@@ -725,9 +940,13 @@ async function syncAll(say){
     try{ out.added = (await postJSON({ action: 'addMaster', items: LM })).added; }
     catch(e){ out.addErr = e.message; }
   }
+  try{ await postJSON({ action: 'updateStock' }); }   // 重算 Sheet「批號庫存」
+  catch(e){ out.stockErr = e.message; }
   say('③ 下載主檔 Downloading master data…');
   try{ await downloadMaster(); out.master = '已更新 Updated'; }
   catch(e){ out.master = '失敗，沿用平板上的舊資料 Failed, kept old data：' + e.message; }
+  if(SM && SM.data.rules) out.rules = `啟用 ${SM.data.rules.length} 條 ${SM.data.rules.length} active` +
+    (SM.data.ruleErrors.length ? `；已略過 Skipped：${SM.data.ruleErrors.join('；')}` : '');
   say('④ 下載員工名單 Downloading roster…');
   try{ roster = await fetchRoster(); await Store.set('roster', roster); out.roster = `已更新 ${roster.list.length} 人 Updated`; }
   catch(e){ out.roster = '失敗，沿用平板上的舊名單 Failed, kept old roster：' + (e.name === 'AbortError' ? '逾時 Timeout' : e.message); }
@@ -772,6 +991,8 @@ $('btnSync').onclick = () => {
     if(res.addErr) lines.push('新增主檔失敗，下次上傳再補 Add master failed：' + res.addErr);
     lines.push('主檔 Master：' + res.master);
     lines.push('員工名單 Roster：' + res.roster);
+    if(res.rules) lines.push('異常規則 Rules：' + res.rules);
+    if(res.stockErr) lines.push('批號庫存更新失敗 Stock update failed：' + res.stockErr);
     if(SM) lines.push(`資料更新於 ${fmtTime(SM.at)} Data updated`);
     lines.reverse().forEach(t => { const p = document.createElement('p'); p.className = 'note'; p.textContent = t; st.after(p); });
     const left = records.filter(r => !r.synced).length;
@@ -798,7 +1019,6 @@ $('btnSet').onclick = () => {
     <div class="list">
       <p class="note">件號、批號、廠商、車型、顏色改在 Google Sheet「塗料主檔」「批號主檔」「下拉選單」維護，按「上傳」時下載到平板。<br><span class="en">Master data is maintained in the Google Sheet and downloaded when you tap Upload.</span></p>
       ${ta('sImp','阻抗值選項 <span class="en">Resistance options</span>',S.imp)}
-      <div class="chk"><input type="checkbox" id="sAdj" ${S.showAdj ? 'checked' : ''}><label for="sAdj">顯示「調整劑用量」欄位</label></div>
       <div class="chk"><input type="checkbox" id="sGun" ${S.showGun ? 'checked' : ''}><label for="sGun">顯示「噴槍圈數設定」欄位</label></div>
       <div class="chk"><input type="checkbox" id="sDark" ${document.documentElement.dataset.theme === 'dark' ? 'checked' : ''}><label for="sDark">深色畫面 <span class="en">Dark mode</span></label></div>
     </div>
@@ -808,7 +1028,7 @@ $('btnSet').onclick = () => {
   ov.querySelector('[data-x]').onclick = close;
   const lines = id => ov.querySelector('#' + id).value.split('\n').map(s => s.trim()).filter(Boolean);
   ov.querySelector('[data-ok]').onclick = async () => {
-    S = { imp: lines('sImp'), showAdj: ov.querySelector('#sAdj').checked, showGun: ov.querySelector('#sGun').checked };
+    S = { imp: lines('sImp'), showAdj: false, showGun: ov.querySelector('#sGun').checked };
     document.documentElement.dataset.theme = ov.querySelector('#sDark').checked ? 'dark' : 'light';
     await Store.set('settings', S); await Store.set('theme', document.documentElement.dataset.theme);
     close(); render(); toast('設定已儲存 Saved');
@@ -829,7 +1049,8 @@ $('btnSet').onclick = () => {
   deviceId = await Store.get('deviceId'); if(!deviceId){ deviceId = 'dev-' + uid().slice(0, 8); await Store.set('deviceId', deviceId); }
   records = await Store.all();   // 舊版存的紀錄原樣保留（同一個資料庫、同一個版本，沒有升級動作）
   SM = (await Store.get('master')) || null;
-  LM = { parts: {}, lots: [], vendors: [], models: [], colors: [], ...((await Store.get('localMaster')) || {}) };
+  LM = { parts: {}, lots: [], totals: [], vendors: [], models: [], colors: [], ...((await Store.get('localMaster')) || {}) };
+  lastSolvent = (await Store.get('lastSolvent')) || '';
   roster = (await Store.get('roster')) || null;
   op = (await Store.get('operator')) || null;
   recentOps = (await Store.get('recentOps')) || [];
