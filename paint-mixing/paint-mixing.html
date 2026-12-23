@@ -138,6 +138,15 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
 .btn.op .nf{color:var(--warn);font-size:16px;font-weight:600}
 .pill.data{font-size:16px}
 .nf{color:var(--warn);font-size:16px}
+.selrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.selrow .chip{min-height:52px}
+.selline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1.5px solid var(--accent);border-radius:12px;background:var(--bg);margin-bottom:12px}
+.selline .what{flex:1 1 200px;font-size:20px;font-weight:700;overflow-wrap:anywhere}
+.selline .what .en{font-weight:400}
+.qb.alt{border-style:dashed}
+.qb .where{font-size:16px;color:var(--warn);font-weight:600}
+.qb.new{color:var(--accent);border-color:var(--accent);border-style:dashed}
+.selnote{font-size:16px;color:var(--ink2);margin:8px 0 6px}
 .quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:8px}
 .qb{min-height:60px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-size:18px;font-weight:700;
   cursor:pointer;padding:6px 8px;line-height:1.2;overflow-wrap:anywhere;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
@@ -177,16 +186,21 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
 
 <div class="wrap">
   <section class="panel" aria-label="新增紀錄 New entry">
-    <div id="quickBox">
-      <label class="f">① 常用件號 <span class="en">Frequent parts</span> <span class="req">*</span></label>
-      <div class="quick" id="quick"></div>
+    <div id="selBox">
+      <div id="selFull">
+        <label class="f">① 選擇件號 <span class="en">Select part</span> <span class="req">*</span></label>
+        <div class="selrow" id="selVendors" role="group" aria-label="廠商 Vendor"></div>
+        <div class="selrow" id="selTypes" role="group" aria-label="種類 Type"></div>
+        <input class="fld" id="selSearch" placeholder="搜尋件號或顏色（例 pa04） Search part / color" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <div class="quick" id="selList" style="margin-top:8px"></div>
+        <div id="selExtra"></div>
+      </div>
+      <div class="selline" id="selLine" hidden></div>
     </div>
     <p class="legend"><span class="autoSw">紫色斜體</span>＝自動帶入，可修改 <span class="en">Purple italic = auto-filled, editable</span></p>
 
-    <div class="grid g3" style="margin-bottom:12px">
-      <div><label class="f">塗料件號 <span class="en">Part No.</span> <span class="req">*</span></label><button class="fld empty" id="fPart"></button></div>
-      <div><label class="f">廠商 <span class="en">Vendor</span></label><button class="fld" id="fVendor"></button></div>
-      <div><label class="f">塗料批號 <span class="en">Lot No.</span> <span class="req">*</span></label><button class="fld empty" id="fLot"></button></div>
+    <div style="margin-bottom:12px">
+      <label class="f">塗料批號 <span class="en">Lot No.</span> <span class="req">*</span></label><button class="fld empty" id="fLot"></button>
     </div>
 
     <div style="margin-bottom:12px">
@@ -334,11 +348,33 @@ let SM = null;
 let LM = { parts: {}, lots: [], totals: [], vendors: [], models: [], colors: [] };   // totals：平板上輸入的總桶數
 let M = null;
 const LOT_OFF = /^(停用|用完|N|否)$/i;
+// 種類：塗料件號分底漆／面漆／金油，空白或其他值＝未分類；溶劑、硬化劑件號只用在溶劑／硬化劑件號選單
+const PAINT_TYPES = ['底漆', '面漆', '金油'];
+const ALL_TYPES = ['底漆', '面漆', '金油', '溶劑', '硬化劑'];
+const UNSORTED = '未分類';
+const TYPE_EN = { '底漆': 'Primer', '面漆': 'Base coat', '金油': 'Clear coat', '未分類': 'Unsorted', '溶劑': 'Solvent', '硬化劑': 'Hardener' };
+const PRIMER_PARTS = ['C11-8PA04H', 'C11-8PA04', 'C11-8PA05H', 'C11-8P599E', 'C11-TP244', 'C11-TP274', 'C11-TP203',
+  'C11-TP245', 'C11-8P04H', 'C11-8PA90', 'C11-8PA50H', 'C11-8PA44', 'C11-T1345', 'C11-5PA04H'];
+const NEW_PART_KG = 12;
+// 與 Apps Script 相同的預設規則：只用在從未下載過主檔時（內建資料）
+function partTypeRule(code){
+  const c = String(code || '').trim().toUpperCase();
+  if(/^C2[34]/.test(c) || c === 'C11-TP017') return '金油';
+  if(/^C12/.test(c)) return '面漆';
+  if(PRIMER_PARTS.includes(c)) return '底漆';
+  return '';
+}
+// 塗料件號的種類（底漆／面漆／金油／未分類）；溶劑、硬化劑件號回傳 null
+function typeOf(p){
+  const t = p && p.type;
+  if(t === '溶劑' || t === '硬化劑') return null;
+  return PAINT_TYPES.includes(t) ? t : UNSORTED;
+}
 
 function embeddedMaster(){
   const parts = {}, lots = {};
   Object.entries(MASTER.parts).forEach(([code, p]) => {
-    parts[code] = { v: p.v, rs: p.rs, rh: p.rh, vr: p.vr, kg: null, col: p.col || [], models: [], on: true };
+    parts[code] = { v: p.v, rs: p.rs, rh: p.rh, vr: p.vr, kg: null, col: p.col || [], models: [], on: true, type: partTypeRule(code) };
     lots[code] = (p.lots || []).map(lot => ({ lot, total: null, status: '' }));
   });
   return { parts, lots, vendors: MASTER.vendors, models: MASTER.models, colors: MASTER.colors, solvents: ['冬季型', '夏季型'] };
@@ -348,7 +384,8 @@ function masterFromServer(j){
   const parts = {}, lots = {};
   j.parts.forEach(p => {
     const vr = (p.vmin != null || p.vmax != null) ? [p.vmin, p.vmax] : null;
-    parts[p.part] = { v: p.vendor || '', rs: p.rs, rh: p.rh, vr, kg: p.kg, col: p.colors || [], models: p.models || [], on: p.on !== false };
+    parts[p.part] = { v: p.vendor || '', rs: p.rs, rh: p.rh, vr, kg: p.kg, col: p.colors || [], models: p.models || [], on: p.on !== false,
+      type: ALL_TYPES.includes(p.type) ? p.type : '' };
   });
   j.lots.forEach(l => { (lots[l.part] = lots[l.part] || []).push({ lot: l.lot, total: l.total, status: l.status || '' }); });
   const o = j.options || {};
@@ -363,7 +400,8 @@ function rebuildMaster(){
   const parts = { ...base.parts }, lots = {};
   Object.keys(base.lots).forEach(k => lots[k] = [...base.lots[k]]);
   Object.entries(LM.parts).forEach(([code, p]) => {
-    if(!Object.keys(parts).some(k => same(k, code))) parts[code] = { v: p.v || '', rs: null, rh: null, vr: null, kg: null, col: [], models: [], on: true, local: true };
+    if(!Object.keys(parts).some(k => same(k, code))) parts[code] = { v: p.v || '', rs: null, rh: null, vr: null, kg: p.kg ?? null, col: [], models: [], on: true,
+      local: true, type: p.type || '' };
   });
   LM.lots.forEach(({ part, lot }) => {
     const a = lots[part] || (lots[part] = []);
@@ -379,7 +417,8 @@ async function addLocal(kind, value, extra){
   value = String(value || '').trim(); if(!value) return;
   if(kind === 'part'){
     if(Object.keys(M.parts).some(k => same(k, value))) return;
-    LM.parts[value] = { v: (extra && extra.v) || '' };
+    LM.parts[value] = { v: (extra && extra.v) || '', type: (extra && ALL_TYPES.includes(extra.type)) ? extra.type : '',
+      ...(extra && extra.kg ? { kg: extra.kg } : {}) };
   }else if(kind === 'lot'){
     const part = extra && extra.part; if(!part) return;
     if((M.lots[part] || []).some(x => same(x.lot, value))) return;
@@ -646,34 +685,146 @@ function pick({title, options, selected = [], multi = false, allowNew = false, n
 
 /* ---------- 表單顯示 ---------- */
 function setBtn(el, text, placeholder){ el.textContent = text || placeholder; el.classList.toggle('empty', !text); }
-// 捲回常用件號：扣掉固定在頂部的標題列高度，按鈕才不會被蓋住
+// 捲回選件號：扣掉固定在頂部的標題列高度，按鈕才不會被蓋住
 function backToQuick(){
   const h = document.querySelector('.top').getBoundingClientRect().height;
-  window.scrollTo({ top: Math.max(0, $('quickBox').getBoundingClientRect().top + window.scrollY - h - 8), behavior: 'smooth' });
+  window.scrollTo({ top: Math.max(0, $('selBox').getBoundingClientRect().top + window.scrollY - h - 8), behavior: 'smooth' });
+}
+
+/* ---------- 選件號：廠商 → 種類 → 搜尋／列表；選好後收合成一行 ---------- */
+let sel = { vendor: '', type: '底漆' };   // 記住上一次的廠商與種類（kv 'partSel'）
+let selQ = '', selMore = false, selEditing = false;
+const SEL_FIRST = 6;
+const normCode = v => String(v ?? '').toUpperCase().replace(/[-\s]/g, '');
+const typeLabel = t => `${t} <span class="en">${TYPE_EN[t] || ''}</span>`;
+const vendorLabel = v => v ? esc(v) : '未指定 <span class="en">None</span>';
+function paintParts(){ return Object.entries(M.parts).filter(([, p]) => p.on !== false && typeOf(p) !== null); }
+function selVendors(){
+  const vs = [];
+  [...M.vendors, ...paintParts().map(([, p]) => p.v || '')].forEach(v => { if(!vs.some(x => same(x, v))) vs.push(v); });
+  return vs.filter(v => v || paintParts().some(([, p]) => !p.v));
+}
+function selTypes(vendor){
+  const t = [...PAINT_TYPES];
+  if(paintParts().some(([, p]) => same(p.v, vendor) && typeOf(p) === UNSORTED)) t.push(UNSORTED);
+  return t;
+}
+// 最近 30 天使用次數，資料不足時用內嵌資料的次數
+function usage30(){
+  const since = Date.now() - 30 * 864e5, cnt = {};
+  records.forEach(r => { if(r.part && Date.parse(r.created_at) >= since) cnt[r.part] = (cnt[r.part] || 0) + 1; });
+  return cnt;
+}
+function sortParts(list){
+  const cnt = usage30(), hist = k => (MASTER.parts[k] && MASTER.parts[k].n) || 0;
+  return list.sort((a, b) => (cnt[b[0]] || 0) - (cnt[a[0]] || 0) || hist(b[0]) - hist(a[0]) || a[0].localeCompare(b[0]));
+}
+const partMatch = ([code, p], nq) => !nq || normCode(code).includes(nq) || (p.col || []).some(c => normCode(c).includes(nq));
+// 只差一個字（取代、多一個或少一個字）
+function oneOff(a, b){
+  if(a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while(i < a.length && j < b.length){
+    if(a[i] === b[j]){ i++; j++; continue; }
+    if(++diff > 1) return false;
+    if(a.length > b.length) i++; else if(b.length > a.length) j++; else { i++; j++; }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+function partBtn(code, p, extraHtml){
+  const b = document.createElement('button'); b.className = 'qb'; b.setAttribute('aria-pressed', same(code, f.part));
+  b.innerHTML = `${esc(code)}<small>${esc((p.col || []).slice(0, 2).join('、'))}</small>${extraHtml || ''}`;
+  b.onclick = () => pickPart(code);
+  return b;
+}
+function drawSel(){
+  const collapsed = !!f.part && !selEditing;
+  $('selFull').hidden = collapsed; $('selLine').hidden = !collapsed;
+  if(collapsed){
+    const p = M.parts[f.part] || {};
+    const t = typeOf(p) || UNSORTED;
+    $('selLine').innerHTML = `<span class="what">${vendorLabel(f.vendor || p.v)}｜${typeLabel(t)}｜${esc(f.part)}</span>
+      <button class="btn small" id="selChange">更換 <span class="en">Change</span></button>`;
+    $('selChange').onclick = () => { selEditing = true; selQ = ''; $('selSearch').value = ''; drawSel(); $('selSearch').focus(); };
+    return;
+  }
+  const vs = selVendors();
+  if(!vs.some(v => same(v, sel.vendor))) sel.vendor = vs[0] || '';
+  const ts = selTypes(sel.vendor);
+  if(!ts.includes(sel.type)) sel.type = ts[0];
+  const vb = $('selVendors'); vb.innerHTML = '';
+  vs.forEach(v => { const b = document.createElement('button'); b.className = 'chip'; b.innerHTML = vendorLabel(v); b.setAttribute('aria-pressed', same(v, sel.vendor));
+    b.onclick = () => { sel.vendor = v; selMore = false; saveSel(); drawSel(); }; vb.appendChild(b); });
+  const tb = $('selTypes'); tb.innerHTML = '';
+  ts.forEach(t => { const b = document.createElement('button'); b.className = 'chip'; b.innerHTML = typeLabel(t); b.setAttribute('aria-pressed', t === sel.type);
+    b.onclick = () => { sel.type = t; selMore = false; saveSel(); drawSel(); }; tb.appendChild(b); });
+
+  const nq = normCode(selQ);
+  const all = paintParts();
+  const inScope = sortParts(all.filter(([, p]) => same(p.v, sel.vendor) && typeOf(p) === sel.type && partMatch([null, p], '') ).filter(e => partMatch(e, nq)));
+  const list = $('selList'), extra = $('selExtra'); list.innerHTML = ''; extra.innerHTML = '';
+  (selMore ? inScope : inScope.slice(0, SEL_FIRST)).forEach(([code, p]) => list.appendChild(partBtn(code, p)));
+  if(inScope.length > SEL_FIRST && !selMore){
+    const m = document.createElement('button'); m.className = 'qb other'; m.innerHTML = `更多 <small class="en">More (${inScope.length - SEL_FIRST})</small>`;
+    m.onclick = () => { selMore = true; drawSel(); }; list.appendChild(m);
+  }
+  if(!nq) return;
+  // 其他廠商或種類有符合的：列在下方並註明，選了就自動切換
+  const others = sortParts(all.filter(([, p]) => !(same(p.v, sel.vendor) && typeOf(p) === sel.type)).filter(e => partMatch(e, nq))).slice(0, 12);
+  if(others.length){
+    const n = document.createElement('div'); n.className = 'selnote';
+    n.innerHTML = '其他廠商／種類也有 <span class="en">Also found in other vendors / types</span>';
+    const g = document.createElement('div'); g.className = 'quick';
+    others.forEach(([code, p]) => { const b = partBtn(code, p, `<span class="where">${vendorLabel(p.v)}｜${esc(typeOf(p))}</span>`); b.classList.add('alt'); g.appendChild(b); });
+    extra.append(n, g);
+  }
+  if(!inScope.length && !others.length){
+    const n = document.createElement('div'); n.className = 'selnote';
+    n.innerHTML = '找不到這個件號 <span class="en">No matching part</span>';
+    const g = document.createElement('div'); g.className = 'quick';
+    const b = document.createElement('button'); b.className = 'qb new';
+    const code = selQ.trim().toUpperCase();
+    b.innerHTML = `＋新增件號 <small class="en">Add new</small><small>${esc(code)}｜${vendorLabel(sel.vendor)}｜${typeLabel(sel.type)}</small>`;
+    b.onclick = () => addNewPart(code);
+    g.appendChild(b); extra.append(n, g);
+  }
+}
+async function saveSel(){ await Store.set('partSel', sel); }
+async function pickPart(code){
+  const p = M.parts[code];
+  if(p){ sel = { vendor: p.v || '', type: typeOf(p) || sel.type }; saveSel(); }
+  selEditing = false; selQ = ''; selMore = false; $('selSearch').value = '';
+  choosePart(code);
+}
+// 新增件號：只差一個字時先問「是不是這個？」；帶入目前的廠商與種類，每桶淨重預設 12，本機立即可用
+async function addNewPart(code){
+  if(!code) return;
+  const near = Object.keys(M.parts).filter(k => oneOff(normCode(k), normCode(code))).slice(0, 5);
+  if(near.length){
+    const r = await askDidYouMean(code, near);
+    if(r === null) return;
+    if(r !== code){ pickPart(r); return; }
+  }
+  await addLocal('part', code, { v: sel.vendor, type: sel.type === UNSORTED ? '' : sel.type, kg: NEW_PART_KG });
+  toast(`已新增件號 ${code}，上傳時寫入主檔 Added ${code} — saved to the Sheet on upload`);
+  pickPart(code);
+}
+function askDidYouMean(code, near){
+  return new Promise(resolve => {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="是不是這個 Did you mean"><header><h3>是不是這個？ <span class="en">Did you mean</span></h3><button class="btn small" data-x>取消 <span class="en">Cancel</span></button></header>
+      <div class="list"><p class="note">「${esc(code)}」和既有件號只差一個字。<br><span class="en">"${esc(code)}" differs by one character from an existing part.</span></p>
+        <div class="quick">${near.map(k => `<button class="qb" data-k="${esc(k)}">${esc(k)}<small>${vendorLabel(M.parts[k].v)}｜${esc(typeOf(M.parts[k]) || M.parts[k].type || '')}</small></button>`).join('')}</div></div>
+      <footer><button class="btn" data-new>不是，新增 ${esc(code)} <span class="en">No, add new</span></button></footer></div>`;
+    document.body.appendChild(ov);
+    const close = v => { ov.remove(); resolve(v); };
+    ov.querySelector('[data-x]').onclick = () => close(null);
+    ov.querySelector('[data-new]').onclick = () => close(code);
+    ov.querySelectorAll('[data-k]').forEach(b => b.onclick = () => close(b.dataset.k));
+  });
 }
 const tempOk = () => tempConfirmedOn === today() || records.some(r => r.date === today());
 function lastOf(part){ return records.filter(r => same(r.part, part)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null; }
-// 常用件號：最近 30 天使用次數排序，資料不足時用內嵌資料的次數；停用的不列
-function quickParts(){
-  const since = Date.now() - 30 * 864e5, cnt = {};
-  records.forEach(r => { if(r.part && Date.parse(r.created_at) >= since) cnt[r.part] = (cnt[r.part] || 0) + 1; });
-  const hist = k => (MASTER.parts[k] && MASTER.parts[k].n) || 0;
-  return Object.entries(M.parts).filter(([, p]) => p.on !== false).map(([k]) => k)
-    .sort((a, b) => (cnt[b] || 0) - (cnt[a] || 0) || hist(b) - hist(a) || a.localeCompare(b)).slice(0, 12);
-}
-function drawQuick(){
-  const box = $('quick'); box.innerHTML = '';
-  quickParts().forEach(code => {
-    const b = document.createElement('button'); b.className = 'qb'; b.setAttribute('aria-pressed', same(code, f.part));
-    b.innerHTML = `${esc(code)}<small>${esc((M.parts[code] && M.parts[code].v) || '')}</small>`;
-    b.onclick = () => choosePart(code);
-    box.appendChild(b);
-  });
-  const o = document.createElement('button'); o.className = 'qb other';
-  o.innerHTML = '其他件號 <small class="en">Other part 🔍</small>';
-  o.onclick = () => $('fPart').onclick();
-  box.appendChild(o);
-}
 // 主劑快捷：該件號最常用的 5 個重量，資料不足時用 6、9、10、12、15
 function mainShortcuts(part){
   const cnt = new Map();
@@ -691,7 +842,6 @@ function drawMainChips(){
   });
 }
 function drawAuto(){
-  $('fVendor').classList.toggle('auto', auto.has('vendor') && !!f.vendor);
   $('fLot').classList.toggle('auto', auto.has('lot') && !!f.lot);
   $('fTotal').classList.toggle('auto', auto.has('total') && !!f.total);
   $('fModels').classList.toggle('auto', auto.has('models') && f.models.length > 0);
@@ -709,9 +859,6 @@ const partUsage = code => ((MASTER.parts[code] && MASTER.parts[code].n) || 0) + 
 function render(){
   $('fTime').value = f.time;
   $('tVal').textContent = f.temp;
-  setBtn($('fVendor'), f.vendor, '選擇廠商 Select vendor');
-  $('fVendor').classList.toggle('empty', !f.vendor);
-  setBtn($('fPart'), f.part, '其他件號 Other part 🔍');
   setBtn($('fLot'), f.lot, '選擇批號 Select lot');
   setBtn($('fModels'), f.models.join('、'), '選擇車型 Select models');
   setBtn($('fColor'), f.color, '選擇顏色 Select color');
@@ -721,7 +868,7 @@ function render(){
   $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== '');
   $('gunBox').hidden = !S.showGun;
   if(f.hb || f.lb || f.adjNote) $('addBox').open = true;
-  drawDrums(); drawImp(); drawSolv(); drawHints(); drawQuick(); drawMainChips(); drawAuto();
+  drawDrums(); drawImp(); drawSolv(); drawHints(); drawSel(); drawMainChips(); drawAuto();
 }
 function drawDrums(){
   const box = $('drums'); box.innerHTML = '';
@@ -814,17 +961,6 @@ $('tMinus').onclick = () => { f.temp = Math.max(0, f.temp - 1); $('tVal').textCo
 $('tPlus').onclick = () => { f.temp = Math.min(60, f.temp + 1); $('tVal').textContent = f.temp; confirmTemp(); };
 $('tOk').onclick = () => confirmTemp();
 const localTag = '<span class="nf">現場新增 New</span>';
-$('fVendor').onclick = async () => {
-  const r = await pick({title:'廠商 <span class="en">Vendor</span>', options: M.vendors.map(v => ({value:v})), selected:[f.vendor], allowNew:true, newLabel:'新廠商 New vendor'});
-  if(r){ f.vendor = r[0]; auto.delete('vendor'); await addLocal('vendor', f.vendor); render(); }
-};
-$('fPart').onclick = async () => {
-  const opts = Object.entries(M.parts).filter(([, p]) => p.on !== false)
-    .sort((a, b) => partUsage(b[0]) - partUsage(a[0]))
-    .map(([k, p]) => ({value:k, sub:p.v, subHtml: p.local ? esc(p.v || '') + ' ' + localTag : ''}));
-  const r = await pick({title:'塗料件號 <span class="en">Paint part No.</span>（常用的排在前面）', options: opts, selected:[f.part], allowNew:true, newLabel:'新件號 New part'});
-  if(r){ await addLocal('part', r[0], { v: f.vendor }); choosePart(r[0]); }
-};
 $('fLot').onclick = async () => {
   if(!f.part){ toast('請先選件號 Select part first'); return; }
   const local = new Set((M.lots[f.part] || []).filter(l => l.local).map(l => l.lot));
@@ -845,6 +981,7 @@ $('fColor').onclick = async () => {
   if(r){ f.color = r[0]; auto.delete('color'); await addLocal('color', f.color); render(); }
 };
 $('btnOp').onclick = () => chooseOp();
+$('selSearch').oninput = e => { selQ = e.target.value; selMore = false; drawSel(); };
 $('fEsd').onchange = e => { f.esd = e.target.checked; auto.delete('esd'); drawAuto(); };
 $('addDrum').onclick = () => {
   const last = drumNo(f.drums[f.drums.length - 1].no);
@@ -868,7 +1005,7 @@ $('fVisc').oninput = e => { f.visc = e.target.value; drawHints(); };
 $('fGun1').oninput = e => f.gun1 = e.target.value;
 $('fGun2').oninput = e => f.gun2 = e.target.value;
 
-$('btnClear').onclick = () => { f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; render(); };
+$('btnClear').onclick = () => { f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; selEditing = false; render(); };
 $('btnCopy').onclick = () => {
   const last = [...records].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   if(!last){ toast('還沒有可複製的紀錄 No record to copy'); return; }
@@ -876,6 +1013,8 @@ $('btnCopy').onclick = () => {
   Object.assign(f, {part:last.part, vendor:last.vendor, lot:last.lot, main:last.main, solv:last.solv, hard:last.hard, adj:last.adj,
     models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2, solvent: last.solvent_type || f.solvent});
   setLotDefaults();
+  const lp = M.parts[f.part]; if(lp){ sel = { vendor: lp.v || '', type: typeOf(lp) || sel.type }; saveSel(); }
+  selEditing = false;
   auto = new Set(['temp', 'vendor', 'lot', 'drums', 'total', 'models', 'color', 'esd']);
   touched = {solv:true, hard:true};
   render(); toast('已帶入上一筆，請實測粘度、阻抗值並確認桶號 Copied — measure viscosity & resistance, check drum');
@@ -894,6 +1033,7 @@ $('btnSave').onclick = async () => {
     vendor: f.vendor, lot: f.lot, part: f.part, drums: fr.drums, total_drums: f.total, main: f.main, solv: f.solv, hard: f.hard, adj: f.adj,
     visc: f.visc, imp: f.imp, models: [...f.models], esd: f.esd, color: f.color, gun1: f.gun1, gun2: f.gun2,
     solvent_type: f.solvent, hb: f.hb, lb: f.lb, adj_note: f.adjNote.trim(), anomaly_items: '', anomaly_reason: '',
+    part_type: (t => t && t !== UNSORTED ? t : '')(typeOf(M.parts[f.part])),
     operator_id: op.id, operator_name: opName(op.id) || op.name || '', operator_found: !!(opName(op.id) || op.name), synced: false };
   const vios = checkRules(rec);
   if(vios.length){
@@ -912,7 +1052,7 @@ $('btnSave').onclick = async () => {
   lastSolvent = f.solvent; await Store.set('lastSolvent', lastSolvent);
   if(warns.length) setTimeout(() => toast('已儲存，請留意 Saved, note：' + warns.map(w => w.replace(/<[^>]+>.*?<\/span>/g, '').trim()).join('；')), 2300);
   const count = records.filter(r => r.date === today()).length;
-  f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; render(); drawList();
+  f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; selEditing = false; render(); drawList();
   toast(`已儲存（今日第 ${count} 筆）Saved (#${count} today)`);
   backToQuick();   // 回到選件號，操作人員保留
 };
@@ -1132,7 +1272,7 @@ $('btnHelp').onclick = () => {
   ov.innerHTML = `<div class="sheet help" role="dialog" aria-label="說明 Help"><header><h3>說明 <span class="en">Help</span></h3><button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
     <div class="list"><ol>
       <li>點頂部 👤 選操作人員（找不到工號也可直接輸入），之後會記住。<span class="en">Tap 👤 at the top to pick the operator (you may type an ID not in the list). It is remembered.</span></li>
-      <li>點常用件號或「其他件號」。廠商、批號、桶號、顏色、車型會依上一筆自動帶入（紫色斜體），可修改；用完一桶按「換下一桶」。<span class="en">Tap a frequent part or "Other part". Vendor, lot, drum, color and models are filled from the last entry (purple italic) and can be changed. Tap "Next drum" when a drum is finished.</span></li>
+      <li>選廠商、種類，再點件號（可輸入件號任何一段或顏色搜尋）。批號、桶號、顏色、車型會依上一筆自動帶入（紫色斜體），可修改；用完一桶按「換下一桶」。<span class="en">Pick vendor and type, then tap a part (search by any part of the number or by color). Lot, drum, color and models are filled from the last entry (purple italic) and can be changed. Tap "Next drum" when a drum is finished.</span></li>
       <li>輸入主劑（可點快捷重量），溶劑與硬化劑依標準比例自動算出；選溶劑種類，有加調整劑再展開「＋調整劑」。<span class="en">Enter the base weight (or tap a quick weight); solvent and hardener are calculated by the standard ratio. Pick the solvent type; open "Additives" only if you added any.</span></li>
       <li>實測粘度、阻抗值（不會自動帶入），每天第一筆確認塗料溫度，選車型、顏色後按「儲存這筆」。超出標準時須選異常原因。<span class="en">Measure viscosity and resistance (never auto-filled), confirm paint temperature for the first entry of the day, pick models and color, then tap "Save". If a value is out of standard, choose a reason.</span></li>
       <li>沒有網路也能記錄，資料存在平板上。回到有網路的地方按「上傳」，會上傳紀錄並更新主檔、員工名單與異常規則。<span class="en">Works offline; records stay on this tablet. When online, tap "Upload" to send records and refresh master data, roster and rules.</span></li>
@@ -1182,6 +1322,7 @@ $('btnSet').onclick = () => {
   LM = { parts: {}, lots: [], totals: [], vendors: [], models: [], colors: [], ...((await Store.get('localMaster')) || {}) };
   lastSolvent = (await Store.get('lastSolvent')) || '';
   tempConfirmedOn = (await Store.get('tempConfirmedOn')) || '';
+  sel = { vendor: '', type: '底漆', ...((await Store.get('partSel')) || {}) };
   roster = (await Store.get('roster')) || null;
   op = (await Store.get('operator')) || null;
   recentOps = (await Store.get('recentOps')) || [];
