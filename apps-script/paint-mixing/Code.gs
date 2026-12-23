@@ -5,29 +5,44 @@
  *
  * ── 部署方式 ──────────────────────────────────────────────
  * 1. 開啟「調漆紀錄表」試算表 → 擴充功能 → Apps Script，將本檔內容整份貼到 Code.gs 並儲存。
- * 2. 函式選單選 setupSheets → 執行一次並完成授權（建立「調漆紀錄」「桶號明細」分頁與表頭；已存在則只補缺少的表頭）。
+ * 2. 函式選單選 setupSheets → 執行一次並完成授權（建立所有分頁與表頭；已存在則只在最右邊補缺少的表頭，不動資料）。
  * 3. 部署 → 新增部署作業 → 類型「網頁應用程式」，執行身分：我，誰可以存取：所有人。
  *    取得的 /exec 網址填入 paint-mixing.html 的 PAINT_WEBAPP_URL。
  * 4. 之後修改程式碼：部署 → 管理部署作業 → 編輯（鉛筆）→ 版本選「新版本」→ 部署，網址不變。
  *
+ * ── 分頁 ──────────────────────────────────────────────────
+ * 調漆紀錄、桶號明細：上傳的紀錄（以紀錄ID去重）
+ * 塗料主檔、批號主檔、下拉選單：主資料，由你在 Sheet 維護；第一次由前端內嵌 MASTER 匯入（只匯入一次，
+ *   分頁已有資料就不匯入）。平板現場新增的件號／批號／車型／顏色／廠商在上傳時補在最後
+ *   （來源＝現場新增；下拉選單沒有來源欄，改用黃底＋註解「現場新增 日期」），已存在的不重複新增、不覆蓋你改過的值。
+ *
  * ── API ───────────────────────────────────────────────────
- * GET  （任何參數）→ {ok:true, message}，用來確認網址可用
+ * GET  ?action=master → {ok, needsSeed, serverTime, parts:[…], lots:[…], options:{vendors, models, colors, solvents}}
+ * GET  （其他）       → {ok:true, message}，用來確認網址可用
  * POST body（JSON 字串；前端不帶 Content-Type，瀏覽器以 text/plain 送出，避開 CORS preflight）：
  *      {action:'paintMix', record:{id, device_id, created_at, date, time, temp, vendor, lot, part,
- *        drums:[{no, qty}], main, solv, hard, adj, visc, imp, models:[], esd, color, gun1, gun2}}
+ *        drums:[{no, qty}], main, solv, hard, adj, visc, imp, models:[], esd, color, gun1, gun2,
+ *        operator_id, operator_name, operator_found}}
  *      → {ok:true, id, duplicate:false, receivedAt}  新寫入
  *      → {ok:true, id, duplicate:true}               紀錄ID 已存在，未重複寫入（算已收到）
+ *      {action:'addMaster', items:{parts:{件號:{v}}, lots:[{part, lot}], vendors:[], models:[], colors:[]}}
+ *      → {ok:true, added:{parts, lots, options}}
+ *      {action:'seedMaster', master:<前端內嵌 MASTER>} → {ok:true, seeded:{…}} 或 {ok:true, skipped:true}
  * 錯誤一律回傳 {ok:false, id, error:訊息}，前端會維持待上傳。
  *
- * 去重：兩個分頁各自以「紀錄ID」檢查，已存在就不再寫入；所以即使上次只寫完其中一個分頁，
+ * 去重：兩個紀錄分頁各自以「紀錄ID」檢查，已存在就不再寫入；所以即使上次只寫完其中一個分頁，
  *       重送時只會補上缺少的那一邊，不會在任一分頁產生重複列。
- * 純文字：日期、調漆時間、批號、件號、桶號、車型、顏色、ID 與時間欄一律以 '@' 格式寫入，避免開頭 0 被吃掉或被轉成日期。
+ * 純文字：日期、時間、批號、件號、桶號、工號、車型、顏色、ID 欄一律以 '@' 格式寫入，避免開頭 0 被吃掉或被轉成日期。
+ * 欄位：寫入時依表頭名稱找欄；新欄位一律補在最右邊，既有欄位順序與資料不動。
  */
 
 var SHEET_MIX = '調漆紀錄';
 var SHEET_DRUM = '桶號明細';
+var SHEET_PARTS = '塗料主檔';
+var SHEET_LOTS = '批號主檔';
+var SHEET_OPTIONS = '下拉選單';
 
-// 調漆紀錄：表頭 ↔ 紀錄 key（順序即建立時的欄位順序；寫入時依表頭名稱找欄，手動調整欄序也不會寫錯）
+// 調漆紀錄：表頭 ↔ 紀錄 key（前 21 欄為第一版欄位，新欄位一律加在最後）
 var MIX_FIELDS = [
   ['日期', 'date', 'text'],
   ['調漆時間', 'time', 'text'],
@@ -35,7 +50,7 @@ var MIX_FIELDS = [
   ['廠商', 'vendor', 'text'],
   ['塗料批號', 'lot', 'text'],
   ['塗料件號', 'part', 'text'],
-  ['桶號', 'drumNos', 'text'],          // 多桶用 / 連接
+  ['桶號', 'drumNos', 'text'],
   ['主劑用量(KG)', 'main', 'num'],
   ['溶劑用量(KG)', 'solv', 'num'],
   ['硬化劑用量(KG)', 'hard', 'num'],
@@ -49,7 +64,9 @@ var MIX_FIELDS = [
   ['紀錄ID', 'id', 'text'],
   ['裝置ID', 'deviceId', 'text'],
   ['建立時間', 'createdAt', 'text'],
-  ['伺服器收到時間', 'receivedAt', 'text']
+  ['伺服器收到時間', 'receivedAt', 'text'],
+  ['操作人員工號', 'operatorId', 'text'],
+  ['操作人員姓名', 'operatorName', 'text']
 ];
 
 // 桶號明細：每一桶一列（單桶時前端不填該桶用量，留白）
@@ -60,6 +77,42 @@ var DRUM_FIELDS = [
   ['桶號', 'no', 'text'],
   ['該桶用量', 'qty', 'num']
 ];
+
+// 塗料主檔：一個件號一列（每桶淨重只放這裡，剩餘量一律以件號查）
+var PART_FIELDS = [
+  ['件號', 'part', 'text'],
+  ['廠商', 'vendor', 'text'],
+  ['標準溶劑比', 'rs', 'num'],
+  ['標準硬化劑比', 'rh', 'num'],
+  ['粘度下限', 'vmin', 'num'],
+  ['粘度上限', 'vmax', 'num'],
+  ['每桶淨重KG', 'kg', 'num'],
+  ['常用顏色', 'colors', 'text'],        // 多個用「、」分隔
+  ['常用車型', 'models', 'text'],        // 多個用「、」分隔
+  ['啟用', 'on', 'text'],                // N／否 → 平板不顯示
+  ['來源', 'src', 'text'],
+  ['新增日期', 'added', 'text']
+];
+
+// 批號主檔：同件號＋批號只有一列
+var LOT_FIELDS = [
+  ['件號', 'part', 'text'],
+  ['批號', 'lot', 'text'],
+  ['總桶數', 'total', 'num'],
+  ['狀態', 'status', 'text'],            // 停用／用完 → 平板不列入選單
+  ['來源', 'src', 'text'],
+  ['新增日期', 'added', 'text']
+];
+
+// 下拉選單：每一欄是一個清單（第 2 列起往下）
+var OPTION_KEYS = [['廠商', 'vendors'], ['車型', 'models'], ['顏色', 'colors'], ['溶劑種類', 'solvents']];
+var OPTION_FIELDS = OPTION_KEYS.map(function (o) { return [o[0], o[1], 'text']; });
+var DEFAULT_SOLVENTS = ['冬季型', '夏季型'];
+
+var SOURCE_SEED = 'MASTER 匯入';
+var SOURCE_FIELD = '現場新增';
+var PROP_SEEDED = 'MASTER_SEEDED';
+var LIST_SEP = '、';
 
 var ID_HEADER = '紀錄ID';
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -72,12 +125,21 @@ function setupSheets() {
   var ss = SpreadsheetApp.getActive();
   ensureSheet_(ss, SHEET_MIX, MIX_FIELDS);
   ensureSheet_(ss, SHEET_DRUM, DRUM_FIELDS);
+  ensureSheet_(ss, SHEET_PARTS, PART_FIELDS);
+  ensureSheet_(ss, SHEET_LOTS, LOT_FIELDS);
+  ensureSheet_(ss, SHEET_OPTIONS, OPTION_FIELDS);
 }
 
 /* ============================================================
  * GET / POST
  * ============================================================ */
-function doGet() {
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  try {
+    if ((p.action || p.type) === 'master') return json_(getMaster_());
+  } catch (err) {
+    return json_({ ok: false, error: errMsg_(err) });
+  }
   return json_({ ok: true, message: '調漆紀錄表 API 已就緒，請用 POST 送資料' });
 }
 
@@ -89,8 +151,13 @@ function doPost(e) {
     return json_({ ok: false, error: 'body 不是有效的 JSON' });
   }
   var action = params.action || params.type || '';
-  if (action !== 'paintMix') {
-    return json_({ ok: false, error: '未知的 action：' + (action || '(空白)') });
+  var handler;
+  switch (action) {
+    case 'paintMix': handler = function () { return paintMix_(params.record || params.data || params); }; break;
+    case 'addMaster': handler = function () { return addMaster_(params.items || params.master || {}); }; break;
+    case 'seedMaster': handler = function () { return seedMaster_(params.master || {}); }; break;
+    default:
+      return json_({ ok: false, error: '未知的 action：' + (action || '(空白)') });
   }
 
   var lock = LockService.getScriptLock();
@@ -98,7 +165,7 @@ function doPost(e) {
     return json_({ ok: false, error: '系統忙碌中，請稍後再試' });
   }
   try {
-    return json_(paintMix_(params.record || params.data || params));
+    return json_(handler());
   } catch (err) {
     var r = params.record || params;
     return json_({ ok: false, id: r && r.id, error: errMsg_(err) });
@@ -138,46 +205,264 @@ function paintMix_(raw) {
   }
   SpreadsheetApp.flush();
 
+  // 主檔回寫：失敗只記 log，不影響紀錄已寫入的結果（前端下一步 addMaster 也會再補一次）
+  if (!inMix) {
+    try {
+      addMaster_(recordToItems_(rec));
+    } catch (wbErr) {
+      console.log('主檔回寫失敗：' + errMsg_(wbErr) + '｜' + rec.id);
+    }
+  }
+
   return { ok: true, id: rec.id, duplicate: inMix, receivedAt: rec.receivedAt };
 }
 
-// 欄位名稱容錯（a || b），統一成字串；數值欄在寫入時才轉
+// 欄位名稱容錯（a || b），統一成字串；數值欄在寫入時才轉。舊版前端沒有的欄位（例如操作人員）留白
 function normalize_(r) {
-  var s = function (v) { return v == null ? '' : String(v).trim(); };
   var drumsRaw = Array.isArray(r.drums) ? r.drums : [];
   var drums = drumsRaw.map(function (d) {
     if (d == null) return null;
-    if (typeof d !== 'object') return { no: s(d), qty: '' };
-    return { no: s(d.no || d.drum || d.drumNo), qty: s(d.qty != null ? d.qty : d.amount) };
+    if (typeof d !== 'object') return { no: str_(d), qty: '' };
+    return { no: str_(d.no || d.drum || d.drumNo), qty: str_(d.qty != null ? d.qty : d.amount) };
   }).filter(function (d) { return d && d.no; });
 
-  var models = Array.isArray(r.models) ? r.models.map(s).filter(Boolean).join('、') : s(r.models || r.model);
+  var models = Array.isArray(r.models) ? r.models.map(str_).filter(Boolean) : splitList_(r.models || r.model);
   var esd = r.esd === true || r.esd === 'true' || r.esd === 'Y';
-  var color = s(r.colorFull) || ((esd ? '靜電' : '') + s(r.color));
+  var colorRaw = str_(r.color);
+  var color = str_(r.colorFull) || ((esd ? '靜電' : '') + colorRaw);
+
+  var operatorId = str_(r.operator_id || r.operatorId || r.operator);
+  if (/^\d{1,3}$/.test(operatorId)) operatorId = ('0000' + operatorId).slice(-4);  // 0574 不可變成 574
+  var operatorName = str_(r.operator_name || r.operatorName);
+  if (operatorId && !operatorName && r.operator_found === false) operatorName = '查無工號';
 
   return {
-    id: s(r.id || r.recordId),
-    deviceId: s(r.device_id || r.deviceId),
+    id: str_(r.id || r.recordId),
+    deviceId: str_(r.device_id || r.deviceId),
     createdAt: fmtDateTime_(r.created_at || r.createdAt),
-    date: s(r.date),
-    time: s(r.time),
-    temp: s(r.temp),
-    vendor: s(r.vendor),
-    lot: s(r.lot || r.batch),
-    part: s(r.part || r.partNo),
+    date: str_(r.date),
+    time: str_(r.time),
+    temp: str_(r.temp),
+    vendor: str_(r.vendor),
+    lot: str_(r.lot || r.batch),
+    part: str_(r.part || r.partNo),
     drums: drums,
     drumNos: drums.map(function (d) { return d.no; }).join('/'),
-    main: s(r.main),
-    solv: s(r.solv || r.solvent),
-    hard: s(r.hard || r.hardener),
-    adj: s(r.adj),
-    visc: s(r.visc || r.viscosity),
-    imp: s(r.imp),
-    models: models,
+    main: str_(r.main),
+    solv: str_(r.solv || r.solvent),
+    hard: str_(r.hard || r.hardener),
+    adj: str_(r.adj),
+    visc: str_(r.visc || r.viscosity),
+    imp: str_(r.imp),
+    modelList: models,
+    models: models.join(LIST_SEP),
+    colorRaw: colorRaw,
     color: color,
-    gun1: s(r.gun1),
-    gun2: s(r.gun2)
+    gun1: str_(r.gun1),
+    gun2: str_(r.gun2),
+    operatorId: operatorId,
+    operatorName: operatorName
   };
+}
+
+// 一筆紀錄中可能是新的主資料
+function recordToItems_(rec) {
+  var parts = {};
+  if (rec.part) parts[rec.part] = { v: rec.vendor, colors: rec.colorRaw ? [rec.colorRaw] : [], models: rec.modelList };
+  return {
+    parts: parts,
+    lots: rec.part && rec.lot ? [{ part: rec.part, lot: rec.lot }] : [],
+    vendors: rec.vendor ? [rec.vendor] : [],
+    models: rec.modelList,
+    colors: rec.colorRaw ? [rec.colorRaw] : []
+  };
+}
+
+/* ============================================================
+ * 主資料
+ * ============================================================ */
+
+// 下載主檔：分頁不存在時當作空的（GET 不建立分頁）
+function getMaster_() {
+  var ss = SpreadsheetApp.getActive();
+  var parts = readTable_(ss, SHEET_PARTS, PART_FIELDS).filter(function (p) { return p.part; }).map(function (p) {
+    return {
+      part: p.part, vendor: p.vendor, rs: p.rs, rh: p.rh, vmin: p.vmin, vmax: p.vmax, kg: p.kg,
+      colors: splitList_(p.colors), models: splitList_(p.models), on: !isNo_(p.on)
+    };
+  });
+  var lots = readTable_(ss, SHEET_LOTS, LOT_FIELDS).filter(function (l) { return l.part && l.lot; }).map(function (l) {
+    return { part: l.part, lot: l.lot, total: l.total, status: l.status };
+  });
+  var options = readOptions_(ss);
+  return {
+    ok: true,
+    needsSeed: !PropertiesService.getScriptProperties().getProperty(PROP_SEEDED),
+    serverTime: nowStr_(),
+    parts: parts,
+    lots: lots,
+    options: options
+  };
+}
+
+// 第一次匯入內嵌 MASTER：只做一次（Script Property 記錄）；分頁已有資料的不匯入、不覆蓋
+function seedMaster_(master) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(PROP_SEEDED)) return { ok: true, skipped: true };
+  if (!master || typeof master.parts !== 'object') return { ok: false, error: 'master 格式不正確' };
+
+  var ss = SpreadsheetApp.getActive();
+  var today = todayStr_();
+  var seeded = { parts: 0, lots: 0, options: 0 };
+
+  var ps = ensureSheet_(ss, SHEET_PARTS, PART_FIELDS);
+  if (ps.sheet.getLastRow() < 2) {
+    var partRows = Object.keys(master.parts).map(function (code) {
+      var p = master.parts[code] || {};
+      var vr = Array.isArray(p.vr) ? p.vr : [];
+      return {
+        part: str_(code), vendor: str_(p.v), rs: p.rs == null ? '' : p.rs, rh: p.rh == null ? '' : p.rh,
+        vmin: vr[0] == null ? '' : vr[0], vmax: vr[1] == null ? '' : vr[1], kg: '',
+        colors: (Array.isArray(p.col) ? p.col : []).map(str_).filter(Boolean).join(LIST_SEP),
+        models: '', on: 'Y', src: SOURCE_SEED, added: today
+      };
+    }).filter(function (p) { return p.part; });
+    if (partRows.length) appendRows_(ps, PART_FIELDS, partRows);
+    seeded.parts = partRows.length;
+  }
+
+  var ls = ensureSheet_(ss, SHEET_LOTS, LOT_FIELDS);
+  if (ls.sheet.getLastRow() < 2) {
+    var seen = {}, lotRows = [];
+    Object.keys(master.parts).forEach(function (code) {
+      var p = master.parts[code] || {};
+      (Array.isArray(p.lots) ? p.lots : []).forEach(function (lot) {
+        var key = lotKey_(code, lot);
+        if (!str_(lot) || seen[key]) return;
+        seen[key] = true;
+        lotRows.push({ part: str_(code), lot: str_(lot), total: '', status: '使用中', src: SOURCE_SEED, added: today });
+      });
+    });
+    if (lotRows.length) appendRows_(ls, LOT_FIELDS, lotRows);
+    seeded.lots = lotRows.length;
+  }
+
+  var os = ensureSheet_(ss, SHEET_OPTIONS, OPTION_FIELDS);
+  if (os.sheet.getLastRow() < 2) {
+    var lists = {
+      vendors: master.vendors || [], models: master.models || [], colors: master.colors || [], solvents: DEFAULT_SOLVENTS
+    };
+    OPTION_KEYS.forEach(function (o) {
+      var vals = uniq_((lists[o[1]] || []).map(str_).filter(Boolean));
+      if (!vals.length) return;
+      ensureRows_(os.sheet, vals.length + 1);
+      os.sheet.getRange(2, os.map[o[0]], vals.length, 1).setNumberFormat('@')
+        .setValues(vals.map(function (v) { return [v]; }));
+      seeded.options += vals.length;
+    });
+  }
+
+  props.setProperty(PROP_SEEDED, nowStr_());
+  return { ok: true, seeded: seeded };
+}
+
+// 現場新增的主資料：不存在才補在最後，已存在的完全不動（呼叫端已持有 ScriptLock）
+function addMaster_(items) {
+  items = items || {};
+  var added = { parts: 0, lots: 0, options: 0 };
+  // 尚未匯入 MASTER 前不寫主檔：否則分頁先有了現場新增的列，第一次匯入會被判定「已有資料」而跳過。
+  // 前端在上傳紀錄前會先觸發匯入；這裡沒寫的項目仍留在平板的現場新增清單，下次上傳再補
+  if (!PropertiesService.getScriptProperties().getProperty(PROP_SEEDED)) {
+    return { ok: true, added: added, deferred: true };
+  }
+  var ss = SpreadsheetApp.getActive();
+  var today = todayStr_();
+
+  var partItems = items.parts && typeof items.parts === 'object' ? items.parts : {};
+  var partCodes = Object.keys(partItems).map(str_).filter(Boolean);
+  if (partCodes.length) {
+    var ps = ensureSheet_(ss, SHEET_PARTS, PART_FIELDS);
+    var have = {};
+    readTable_(ss, SHEET_PARTS, PART_FIELDS).forEach(function (p) { if (p.part) have[p.part.toUpperCase()] = true; });
+    var newParts = [];
+    Object.keys(partItems).forEach(function (code) {
+      var c = str_(code);
+      if (!c || have[c.toUpperCase()]) return;
+      have[c.toUpperCase()] = true;
+      var it = partItems[code] || {};
+      newParts.push({
+        part: c, vendor: str_(it.v || it.vendor), rs: '', rh: '', vmin: '', vmax: '', kg: '',
+        colors: listOf_(it.colors).join(LIST_SEP), models: listOf_(it.models).join(LIST_SEP),
+        on: 'Y', src: SOURCE_FIELD, added: today
+      });
+    });
+    if (newParts.length) appendRows_(ps, PART_FIELDS, newParts);
+    added.parts = newParts.length;
+  }
+
+  var lotItems = Array.isArray(items.lots) ? items.lots : [];
+  if (lotItems.length) {
+    var ls = ensureSheet_(ss, SHEET_LOTS, LOT_FIELDS);
+    var haveLot = {};
+    readTable_(ss, SHEET_LOTS, LOT_FIELDS).forEach(function (l) { haveLot[lotKey_(l.part, l.lot)] = true; });
+    var newLots = [];
+    lotItems.forEach(function (it) {
+      var part = str_(it && it.part), lot = str_(it && it.lot);
+      if (!part || !lot || haveLot[lotKey_(part, lot)]) return;
+      haveLot[lotKey_(part, lot)] = true;
+      newLots.push({ part: part, lot: lot, total: '', status: '使用中', src: SOURCE_FIELD, added: today });
+    });
+    if (newLots.length) appendRows_(ls, LOT_FIELDS, newLots);
+    added.lots = newLots.length;
+  }
+
+  var optLists = { vendors: listOf_(items.vendors), models: listOf_(items.models), colors: listOf_(items.colors) };
+  if (optLists.vendors.length || optLists.models.length || optLists.colors.length) {
+    var os = ensureSheet_(ss, SHEET_OPTIONS, OPTION_FIELDS);
+    OPTION_KEYS.forEach(function (o) {
+      (optLists[o[1]] || []).forEach(function (v) {
+        if (appendOptionIfMissing_(os, o[0], v, today)) added.options++;
+      });
+    });
+  }
+
+  return { ok: true, added: added };
+}
+
+function readOptions_(ss) {
+  var out = { vendors: [], models: [], colors: [], solvents: [] };
+  var sh = ss.getSheetByName(SHEET_OPTIONS);
+  if (!sh) return out;
+  var lastRow = sh.getLastRow(), map = headerMap_(sh);
+  if (lastRow < 2) return out;
+  OPTION_KEYS.forEach(function (o) {
+    var col = map[o[0]];
+    if (!col) return;
+    out[o[1]] = uniq_(sh.getRange(2, col, lastRow - 1, 1).getDisplayValues()
+      .map(function (r) { return str_(r[0]); }).filter(Boolean));
+  });
+  return out;
+}
+
+// 下拉選單第 header 欄沒有相同的值（不分大小寫）時，寫到該欄最後一個非空白格的下一格（黃底＋註解）
+function appendOptionIfMissing_(target, header, value, today) {
+  value = str_(value);
+  if (!value) return false;
+  var sh = target.sheet, col = target.map[header];
+  if (!col) return false;
+  var lastRow = sh.getLastRow(), lastFilled = 1;
+  if (lastRow > 1) {
+    var vals = sh.getRange(2, col, lastRow - 1, 1).getDisplayValues();
+    for (var i = 0; i < vals.length; i++) {
+      var v = str_(vals[i][0]);
+      if (v && v.toUpperCase() === value.toUpperCase()) return false;
+      if (v) lastFilled = i + 2;
+    }
+  }
+  var row = lastFilled + 1;
+  ensureRows_(sh, row);
+  sh.getRange(row, col).setNumberFormat('@').setValue(value).setBackground('#FFF2CC').setNote(SOURCE_FIELD + ' ' + today);
+  return true;
 }
 
 /* ============================================================
@@ -203,6 +488,36 @@ function ensureSheet_(ss, name, fields) {
   return { sheet: sh, map: map };
 }
 
+function headerMap_(sh) {
+  var lastCol = sh.getLastColumn(), map = {};
+  if (!lastCol) return map;
+  sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].forEach(function (h, i) {
+    h = String(h).trim();
+    if (h && !(h in map)) map[h] = i + 1;
+  });
+  return map;
+}
+
+// 依表頭名稱讀成物件陣列；文字欄取顯示值（避免被轉型），數值欄轉成數字或 null；分頁不存在回傳 []
+function readTable_(ss, name, fields) {
+  var sh = ss.getSheetByName(name);
+  if (!sh) return [];
+  var lastRow = sh.getLastRow(), lastCol = sh.getLastColumn();
+  if (lastRow < 2 || !lastCol) return [];
+  var map = headerMap_(sh);
+  var disp = sh.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
+  var vals = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  return disp.map(function (row, i) {
+    var o = {};
+    fields.forEach(function (f) {
+      var c = map[f[0]];
+      if (!c) { o[f[1]] = f[2] === 'num' ? null : ''; return; }
+      o[f[1]] = f[2] === 'num' ? numOrNull_(vals[i][c - 1]) : str_(row[c - 1]);
+    });
+    return o;
+  });
+}
+
 function hasId_(sh, map, id) {
   var col = map[ID_HEADER];
   var lastRow = sh.getLastRow();
@@ -214,14 +529,17 @@ function hasId_(sh, map, id) {
   return false;
 }
 
+function ensureRows_(sh, lastNeeded) {
+  if (lastNeeded > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), lastNeeded - sh.getMaxRows());
+}
+
 // 依表頭名稱組列，一次寫入；文字欄先設 '@' 再寫值
 function appendRows_(target, fields, objs) {
   var sh = target.sheet, map = target.map;
   var width = 0;
   fields.forEach(function (f) { width = Math.max(width, map[f[0]]); });
   var start = sh.getLastRow() + 1;
-  var end = start + objs.length - 1;
-  if (end > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), end - sh.getMaxRows());
+  ensureRows_(sh, start + objs.length - 1);
 
   var fmtRow = [], i;
   for (i = 0; i < width; i++) fmtRow.push('General');
@@ -243,6 +561,32 @@ function appendRows_(target, fields, objs) {
   range.setValues(values);
 }
 
+function str_(v) { return v == null ? '' : String(v).trim(); }
+
+function splitList_(v) {
+  return str_(v).split(/[、,，]/).map(str_).filter(Boolean);  // 不用 /：顏色有「089 C/B」
+}
+
+function listOf_(v) {
+  return uniq_((Array.isArray(v) ? v : splitList_(v)).map(str_).filter(Boolean));
+}
+
+function uniq_(arr) {
+  var seen = {}, out = [];
+  arr.forEach(function (v) { var k = String(v).toUpperCase(); if (!seen[k]) { seen[k] = true; out.push(v); } });
+  return out;
+}
+
+function lotKey_(part, lot) { return str_(part).toUpperCase() + '\u0001' + str_(lot).toUpperCase(); }
+
+function isNo_(v) { return /^(N|NO|否|FALSE|停用|0)$/i.test(str_(v)); }
+
+function numOrNull_(v) {
+  if (v === '' || v == null) return null;
+  var n = typeof v === 'number' ? v : Number(String(v).trim().replace(',', '.'));
+  return isFinite(n) ? n : null;
+}
+
 // 可轉成數字就寫數字（方便 Sheet 計算），空白留空，轉不了就原樣保留文字
 function toNum_(v) {
   v = String(v).trim();
@@ -257,6 +601,10 @@ function tz_() {
 
 function nowStr_() {
   return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
+}
+
+function todayStr_() {
+  return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
 }
 
 // 前端 created_at 為 ISO（UTC），轉成試算表時區的 yyyy-MM-dd HH:mm:ss；解析不了就原樣保留

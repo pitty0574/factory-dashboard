@@ -122,15 +122,23 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
 .up-status{font-size:18px;font-weight:600;margin:10px 0;min-height:26px}
 .up-status.bad{color:var(--warn)} .up-status.good{color:var(--ok)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.en{font-size:14px;font-weight:400;opacity:.85}
+.btn.op{font-weight:700;border-color:var(--accent);color:var(--accent)}
+.btn.op.missing{background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.btn.op .nf{color:var(--warn);font-size:16px;font-weight:600}
+.pill.data{font-size:16px}
+.nf{color:var(--warn);font-size:16px}
 </style>
 </head>
 <body>
 <div id="banner" class="banner" hidden></div>
 <div class="top">
-  <h1>調漆紀錄表</h1>
+  <h1>調漆紀錄表 <span class="en">Paint Mixing Log</span></h1>
+  <button class="btn small op" id="btnOp"></button>
   <span class="pill" id="netPill"></span>
   <span class="pill" id="todayCount"></span>
   <span class="pill" id="syncPill"></span>
+  <span class="pill data" id="dataPill"></span>
   <button class="btn small" id="btnSync">上傳</button>
   <button class="btn small" id="btnSet">設定</button>
 </div>
@@ -230,7 +238,8 @@ const Store = (() => {
 
 /* ---------- 狀態 ---------- */
 const $ = id => document.getElementById(id);
-const DEF_SET = { vendors: MASTER.vendors, models: MASTER.models, colors: MASTER.colors, imp: MASTER.imp, showAdj:false, showGun:false };
+// 廠商／車型／顏色改由 Google Sheet「下拉選單」維護，設定只留阻抗值選項與欄位顯示
+const DEF_SET = { imp: MASTER.imp, showAdj:false, showGun:false };
 let S = {...DEF_SET};
 let records = [];
 let lastTemp = 20;
@@ -248,19 +257,155 @@ const fresh = () => ({ time: nowHM(), temp: lastTemp, vendor: '', lot: '', part:
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 const r3 = x => Number(x.toFixed(3));
 
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const same = (a, b) => String(a ?? '').trim().toUpperCase() === String(b ?? '').trim().toUpperCase();
+const fmtTime = ms => { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+
+/* ---------- 主資料 ----------
+ * SM：上次從 Google Sheet 下載的主檔（kv 'master'），下載失敗時保留不清空
+ * LM：平板現場新增、還沒出現在下載主檔裡的項目（kv 'localMaster'），本機立即可選，上傳時送去 Sheet 補上
+ * 內嵌 MASTER 只在從未下載過時當備援；M＝實際使用的合併結果
+ */
+let SM = null;
+let LM = { parts: {}, lots: [], vendors: [], models: [], colors: [] };
+let M = null;
+const LOT_OFF = /^(停用|用完|N|否)$/i;
+
+function embeddedMaster(){
+  const parts = {}, lots = {};
+  Object.entries(MASTER.parts).forEach(([code, p]) => {
+    parts[code] = { v: p.v, rs: p.rs, rh: p.rh, vr: p.vr, kg: null, col: p.col || [], models: [], on: true };
+    lots[code] = (p.lots || []).map(lot => ({ lot, total: null, status: '' }));
+  });
+  return { parts, lots, vendors: MASTER.vendors, models: MASTER.models, colors: MASTER.colors, solvents: ['冬季型', '夏季型'] };
+}
+// 下載回來的 JSON → 與 embeddedMaster 相同的結構
+function masterFromServer(j){
+  const parts = {}, lots = {};
+  j.parts.forEach(p => {
+    const vr = (p.vmin != null || p.vmax != null) ? [p.vmin, p.vmax] : null;
+    parts[p.part] = { v: p.vendor || '', rs: p.rs, rh: p.rh, vr, kg: p.kg, col: p.colors || [], models: p.models || [], on: p.on !== false };
+  });
+  j.lots.forEach(l => { (lots[l.part] = lots[l.part] || []).push({ lot: l.lot, total: l.total, status: l.status || '' }); });
+  const o = j.options || {};
+  return { parts, lots, vendors: o.vendors || [], models: o.models || [], colors: o.colors || [],
+    solvents: (o.solvents && o.solvents.length) ? o.solvents : ['冬季型', '夏季型'] };
+}
+function rebuildMaster(){
+  const base = SM ? SM.data : embeddedMaster();
+  const parts = { ...base.parts }, lots = {};
+  Object.keys(base.lots).forEach(k => lots[k] = [...base.lots[k]]);
+  Object.entries(LM.parts).forEach(([code, p]) => {
+    if(!Object.keys(parts).some(k => same(k, code))) parts[code] = { v: p.v || '', rs: null, rh: null, vr: null, kg: null, col: [], models: [], on: true, local: true };
+  });
+  LM.lots.forEach(({ part, lot }) => {
+    const a = lots[part] || (lots[part] = []);
+    if(!a.some(x => same(x.lot, lot))) a.push({ lot, total: null, status: '', local: true });
+  });
+  const merge = (a, b) => [...a, ...b.filter(x => !a.some(y => same(x, y)))];
+  M = { parts, lots, vendors: merge(base.vendors, LM.vendors), models: merge(base.models, LM.models),
+    colors: merge(base.colors, LM.colors), solvents: base.solvents };
+}
+const hasLocal = () => Object.keys(LM.parts).length + LM.lots.length + LM.vendors.length + LM.models.length + LM.colors.length > 0;
+// 現場新增：主檔沒有才記到 LM；已存在（不分大小寫）就不動
+async function addLocal(kind, value, extra){
+  value = String(value || '').trim(); if(!value) return;
+  if(kind === 'part'){
+    if(Object.keys(M.parts).some(k => same(k, value))) return;
+    LM.parts[value] = { v: (extra && extra.v) || '' };
+  }else if(kind === 'lot'){
+    const part = extra && extra.part; if(!part) return;
+    if((M.lots[part] || []).some(x => same(x.lot, value))) return;
+    LM.lots.push({ part, lot: value });
+  }else{
+    const key = { vendor: 'vendors', model: 'models', color: 'colors' }[kind];
+    if(M[key].some(x => same(x, value))) return;
+    LM[key].push(value);
+  }
+  await Store.set('localMaster', LM); rebuildMaster();
+}
+// 下載的主檔已包含的項目，從 LM 移除（Sheet 為準）
+function pruneLocal(){
+  const d = SM.data;
+  Object.keys(LM.parts).forEach(code => { if(Object.keys(d.parts).some(k => same(k, code))) delete LM.parts[code]; });
+  LM.lots = LM.lots.filter(({ part, lot }) => !(d.lots[part] || []).some(x => same(x.lot, lot)));
+  ['vendors', 'models', 'colors'].forEach(k => { LM[k] = LM[k].filter(v => !d[k].some(x => same(x, v))); });
+}
+function drawData(){
+  const p = $('dataPill');
+  p.innerHTML = SM ? `資料更新於 ${fmtTime(SM.at)} <span class="en">Data updated</span>` : '內建資料 <span class="en">Built-in data</span>';
+}
+
+/* ---------- 操作人員：補漆房點數統計「員工表」（A 工號 / B 姓名 / C 崗位 / D 狀態），只讀，比照 c-inspection ---------- */
+const EMP_SHEET_ID = '1xQoIxoLlM4LkKjDrYZ_87uIahtebPgPcG6Hitck1T5c';
+const EMP_TAB = '員工表';
+const SHEETS_API_KEY = 'AIzaSyBMgXHsua64mciOFJwqH4NreGI11gMXR-s';  // 與射出日報、c-inspection 共用的唯讀 Key
+let roster = null;      // { at, list:[{id, name}] }，存在 kv 'roster' 供離線使用
+let op = null;          // { id, name }
+let recentOps = [];
+const normPid = x => String(x ?? '').trim().padStart(4, '0');  // Sheet 可能把 0574 存成 574，一律補到 4 碼文字
+const opName = id => { const hit = roster && roster.list.find(e => e.id === id); return hit ? hit.name : ''; };
+
+async function fetchRoster(){
+  const range = `'${EMP_TAB.replace(/'/g, "''")}'!A2:D`;
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${EMP_SHEET_ID}/values/${encodeURIComponent(range)}`
+    + `?valueRenderOption=FORMATTED_VALUE&key=${SHEETS_API_KEY}`;
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT) : null;
+  let res;
+  try{ res = await fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }); }
+  finally{ if(timer) clearTimeout(timer); }
+  if(!res.ok) throw new Error('HTTP ' + res.status);
+  const seen = new Set(), list = [];
+  ((await res.json()).values || []).forEach(r => {
+    const id = String(r[0] ?? '').trim();
+    if(!/^\d+$/.test(id) || String(r[3] ?? '').trim() === '離職') return;
+    const pid = normPid(id); if(seen.has(pid)) return; seen.add(pid);
+    list.push({ id: pid, name: String(r[1] ?? '').trim() });
+  });
+  if(!list.length) throw new Error('員工表是空的 Empty roster');  // 空的不覆蓋舊名單
+  return { at: Date.now(), list };
+}
+function drawOp(){
+  const b = $('btnOp');
+  b.classList.toggle('missing', !op);
+  if(!op){ b.innerHTML = '👤 選擇操作人員 <span class="en">Select operator</span>'; return; }
+  const name = opName(op.id) || op.name;
+  b.innerHTML = `👤 ${esc(op.id)} ${name ? esc(name) : '<span class="nf">查無工號 ID not found</span>'}`;
+}
+async function chooseOp(){
+  const list = roster ? roster.list : [];
+  const rank = id => { const i = recentOps.indexOf(id); return i < 0 ? 1e9 : i; };
+  const opts = list.map(e => ({ value: e.id, sub: e.name }))
+    .sort((a, b) => rank(a.value) - rank(b.value) || a.value.localeCompare(b.value));
+  const r = await pick({ title: '操作人員 <span class="en">Operator</span>', options: opts, selected: op ? [op.id] : [],
+    allowNew: true, newLabel: '使用工號 Use ID', placeholder: '輸入工號或姓名 Search ID / name',
+    empty: roster ? '' : '尚未下載員工名單，請直接輸入工號 Roster not downloaded — type your ID' });
+  if(!r) return false;
+  const raw = r[0].trim();
+  if(!/^\d{1,8}$/.test(raw)){ toast('工號只能是數字 ID must be digits'); return chooseOp(); }
+  const id = normPid(raw);
+  op = { id, name: opName(id) };
+  recentOps = [id, ...recentOps.filter(x => x !== id)].slice(0, 30);
+  await Store.set('operator', op); await Store.set('recentOps', recentOps);
+  drawOp();
+  if(!op.name) toast(`查無工號 ${id}，仍可使用 ID not in roster — saved anyway`);
+  return true;
+}
+
 function toast(msg){
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; t.setAttribute('role','status');
   document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
 }
 
 /* ---------- 選單面板 ---------- */
-function pick({title, options, selected = [], multi = false, allowNew = false, newLabel = '使用'}){
+function pick({title, options, selected = [], multi = false, allowNew = false, newLabel = '使用', placeholder = '輸入文字搜尋 Search', empty = ''}){
   return new Promise(resolve => {
     const ov = document.createElement('div'); ov.className = 'ov';
     const sel = new Set(selected);
-    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="${title}">
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title.replace(/<[^>]+>/g, ''))}">
       <header><h3>${title}</h3><button class="btn small" data-x>${multi ? '取消' : '關閉'}</button></header>
-      <input class="fld search" placeholder="輸入文字搜尋" autocomplete="off">
+      <input class="fld search" placeholder="${esc(placeholder)}" autocomplete="off">
       <div class="list"></div>
       ${multi ? '<footer><button class="btn primary" data-ok>完成</button></footer>' : ''}</div>`;
     document.body.appendChild(ov);
@@ -277,11 +422,11 @@ function pick({title, options, selected = [], multi = false, allowNew = false, n
       }
       shown.forEach(o => {
         const b = document.createElement('button'); b.className = 'opt'; b.setAttribute('aria-pressed', sel.has(o.value));
-        b.innerHTML = `<span>${o.value}</span><small>${o.sub || ''}</small>`;
+        b.innerHTML = `<span>${esc(o.value)}</span><small>${o.subHtml || esc(o.sub || '')}</small>`;
         b.onclick = () => { if(multi){ sel.has(o.value) ? sel.delete(o.value) : sel.add(o.value); b.setAttribute('aria-pressed', sel.has(o.value)); } else close([o.value]); };
         list.appendChild(b);
       });
-      if(!list.children.length) list.innerHTML = '<div class="empty-note">沒有符合的項目</div>';
+      if(!list.children.length) list.innerHTML = `<div class="empty-note">${esc(empty || '沒有符合的項目 No match')}</div>`;
     };
     search.oninput = draw; draw();
     ov.querySelector('[data-x]').onclick = () => close(null);
@@ -293,7 +438,9 @@ function pick({title, options, selected = [], multi = false, allowNew = false, n
 
 /* ---------- 表單顯示 ---------- */
 function setBtn(el, text, placeholder){ el.textContent = text || placeholder; el.classList.toggle('empty', !text); }
-function partInfo(){ return MASTER.parts[f.part] || null; }
+function partInfo(){ return (M && M.parts[f.part]) || null; }
+// 件號使用次數：內嵌歷史次數＋平板上的紀錄
+const partUsage = code => ((MASTER.parts[code] && MASTER.parts[code].n) || 0) + records.filter(r => r.part === code).length;
 
 function render(){
   $('fTime').value = f.time;
@@ -347,10 +494,18 @@ function drawHints(){
   }
 }
 
+function lotOptions(part){
+  // 這台平板最近用過的批號排最前，其次依主檔順序；停用／用完的不列出
+  const recent = [...records].filter(r => r.part === part && r.lot).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(r => r.lot);
+  const fromMaster = (M.lots[part] || []).filter(l => !LOT_OFF.test(String(l.status || '').trim())).map(l => l.lot);
+  const out = [];
+  [...recent, ...fromMaster].forEach(v => { if(!out.some(x => same(x, v))) out.push(v); });
+  return out;
+}
 function choosePart(code){
-  f.part = code; const p = MASTER.parts[code];
+  f.part = code; const p = M.parts[code];
   touched = {solv:false, hard:false};
-  if(p){ f.vendor = p.v; f.lot = p.lots[0] || ''; }
+  if(p){ f.vendor = p.v || f.vendor; f.lot = lotOptions(code)[0] || ''; }
   applyRatio(); render();
 }
 function applyRatio(){
@@ -364,24 +519,38 @@ function applyRatio(){
 $('fTime').onchange = e => f.time = e.target.value;
 $('tMinus').onclick = () => { f.temp = Math.max(0, f.temp - 1); $('tVal').textContent = f.temp; };
 $('tPlus').onclick = () => { f.temp = Math.min(60, f.temp + 1); $('tVal').textContent = f.temp; };
-$('fVendor').onclick = async () => { const r = await pick({title:'廠商', options: S.vendors.map(v => ({value:v})), selected:[f.vendor]}); if(r){ f.vendor = r[0]; render(); } };
+const localTag = '<span class="nf">現場新增 New</span>';
+$('fVendor').onclick = async () => {
+  const r = await pick({title:'廠商 <span class="en">Vendor</span>', options: M.vendors.map(v => ({value:v})), selected:[f.vendor], allowNew:true, newLabel:'新廠商 New vendor'});
+  if(r){ f.vendor = r[0]; await addLocal('vendor', f.vendor); render(); }
+};
 $('fPart').onclick = async () => {
-  const opts = Object.entries(MASTER.parts).map(([k, p]) => ({value:k, sub:p.v}));
-  const r = await pick({title:'塗料件號（常用的排在前面）', options: opts, selected:[f.part], allowNew:true, newLabel:'新件號'});
-  if(r) choosePart(r[0]);
+  const opts = Object.entries(M.parts).filter(([, p]) => p.on !== false)
+    .sort((a, b) => partUsage(b[0]) - partUsage(a[0]))
+    .map(([k, p]) => ({value:k, sub:p.v, subHtml: p.local ? esc(p.v || '') + ' ' + localTag : ''}));
+  const r = await pick({title:'塗料件號 <span class="en">Paint part No.</span>（常用的排在前面）', options: opts, selected:[f.part], allowNew:true, newLabel:'新件號 New part'});
+  if(r){ await addLocal('part', r[0], { v: f.vendor }); choosePart(r[0]); }
 };
 $('fLot').onclick = async () => {
-  const p = partInfo(); const opts = (p ? p.lots : []).map(v => ({value:v}));
-  const r = await pick({title:'塗料批號（最近使用的排在前面）', options: opts, selected:[f.lot], allowNew:true, newLabel:'新批號'});
-  if(r){ f.lot = r[0]; render(); }
+  if(!f.part){ toast('請先選件號 Select part first'); return; }
+  const local = new Set((M.lots[f.part] || []).filter(l => l.local).map(l => l.lot));
+  const opts = lotOptions(f.part).map(v => ({value:v, subHtml: local.has(v) ? localTag : ''}));
+  const r = await pick({title:'塗料批號 <span class="en">Lot No.</span>（最近使用的排在前面）', options: opts, selected:[f.lot], allowNew:true, newLabel:'新批號 New lot'});
+  if(r){ f.lot = r[0]; await addLocal('lot', f.lot, { part: f.part }); render(); }
 };
-$('fModels').onclick = async () => { const r = await pick({title:'生產車型別', options: S.models.map(v => ({value:v})), selected:f.models, multi:true, allowNew:true, newLabel:'新增車型'}); if(r){ f.models = r; render(); } };
+$('fModels').onclick = async () => {
+  const p = partInfo(); const first = p ? p.models : [];
+  const ordered = [...first, ...M.models.filter(m => !first.some(x => same(x, m)))];
+  const r = await pick({title:'生產車型別 <span class="en">Car models</span>', options: ordered.map(v => ({value:v})), selected:f.models, multi:true, allowNew:true, newLabel:'新增車型 New model'});
+  if(r){ f.models = r; for(const m of r) await addLocal('model', m); render(); }
+};
 $('fColor').onclick = async () => {
   const p = partInfo(); const first = p ? p.col : [];
-  const ordered = [...first, ...S.colors.filter(c => !first.includes(c))];
-  const r = await pick({title:'顏色（此件號常用的排在前面）', options: ordered.map(v => ({value:v})), selected:[f.color], allowNew:true, newLabel:'新顏色'});
-  if(r){ f.color = r[0]; render(); }
+  const ordered = [...first, ...M.colors.filter(c => !first.some(x => same(x, c)))];
+  const r = await pick({title:'顏色 <span class="en">Color</span>（此件號常用的排在前面）', options: ordered.map(v => ({value:v})), selected:[f.color], allowNew:true, newLabel:'新顏色 New color'});
+  if(r){ f.color = r[0]; await addLocal('color', f.color); render(); }
 };
+$('btnOp').onclick = () => chooseOp();
 $('fEsd').onchange = e => f.esd = e.target.checked;
 $('addDrum').onclick = () => { f.drums.push({no:'',qty:''}); drawDrums(); };
 $('fMain').oninput = e => { f.main = e.target.value; applyRatio(); $('fSolv').value = f.solv; $('fHard').value = f.hard;
@@ -405,13 +574,15 @@ $('btnCopy').onclick = () => {
 };
 
 $('btnSave').onclick = async () => {
+  if(!op){ toast('請先選擇操作人員 Select operator first'); await chooseOp(); if(!op) return; }
   const miss = [];
   if(!f.part) miss.push('件號'); if(!f.lot) miss.push('批號'); if(num(f.main) === null) miss.push('主劑用量');
   if(num(f.visc) === null) miss.push('粘度'); if(!f.models.length) miss.push('車型'); if(!f.color) miss.push('顏色');
   if(miss.length){ toast('還缺：' + miss.join('、')); return; }
   const rec = { id: uid(), device_id: deviceId, created_at: new Date().toISOString(), date: today(), time: f.time, temp: f.temp,
     vendor: f.vendor, lot: f.lot, part: f.part, drums: f.drums.filter(d => d.no.trim() !== ''), main: f.main, solv: f.solv, hard: f.hard, adj: f.adj,
-    visc: f.visc, imp: f.imp, models: [...f.models], esd: f.esd, color: f.color, gun1: f.gun1, gun2: f.gun2, synced: false };
+    visc: f.visc, imp: f.imp, models: [...f.models], esd: f.esd, color: f.color, gun1: f.gun1, gun2: f.gun2,
+    operator_id: op.id, operator_name: opName(op.id) || op.name || '', operator_found: !!(opName(op.id) || op.name), synced: false };
   await Store.put(rec); records.push(rec);
   lastTemp = f.temp; await Store.set('lastTemp', lastTemp);
   const count = records.filter(r => r.date === today()).length;
@@ -435,8 +606,8 @@ function drawList(){
   show.forEach(r => {
     const d = document.createElement('div'); d.className = 'rec';
     const drum = r.drums.length ? ` ・ 桶 ${r.drums.map(x => x.no).join('/')}` : '';
-    d.innerHTML = `<span class="t">${r.time}</span><span class="m">${r.part} ${fullColor(r)}</span><span class="st ${r.synced ? 'd' : 'p'}">${r.synced ? '已上傳' : '未上傳'}</span>
-      <span class="s">${r.vendor} ${r.lot}${drum} ・ 粘度 ${r.visc}${r.imp !== '' ? ' ・ 阻抗 ' + r.imp : ''} ・ ${r.models.join('、')}</span>`;
+    d.innerHTML = `<span class="t">${esc(r.time)}</span><span class="m">${esc(r.part)} ${esc(fullColor(r))}</span><span class="st ${r.synced ? 'd' : 'p'}">${r.synced ? '已上傳' : '未上傳'}</span>
+      <span class="s">${esc(r.vendor)} ${esc(r.lot)}${esc(drum)} ・ 粘度 ${esc(r.visc)}${r.imp !== '' ? ' ・ 阻抗 ' + esc(r.imp) : ''} ・ ${esc(r.models.join('、'))}${r.operator_id ? ' ・ 👤 ' + esc(r.operator_id + ' ' + (r.operator_name || '')) : ''}</span>`;
     if(!r.synced && !uploading){ const del = document.createElement('button'); del.className = 'btn small danger'; del.textContent = '刪除'; del.style.gridColumn = '2'; del.style.justifySelf = 'start';
       del.onclick = async () => { if(confirm('刪除這筆未上傳的紀錄？')){ await Store.del(r.id); records = records.filter(x => x.id !== r.id); drawList(); } }; d.appendChild(del); }
     box.appendChild(d);
@@ -446,11 +617,12 @@ $('tabToday').onclick = () => { tab = 'today'; drawList(); };
 $('tabPending').onclick = () => { tab = 'pending'; drawList(); };
 
 function csv(rows){
-  const head = ['日期','調漆時間','塗料溫度','廠商','塗料批號','塗料件號','桶號','主劑用量(KG)','溶劑用量(KG)','硬化劑用量(KG)','調整劑用量(KG)','粘度(秒)','阻抗值(MΩ)','車型別','顏色','噴槍1','噴槍2','紀錄ID','裝置ID','建立時間','已上傳'];
-  const esc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const lines = rows.map(r => [r.date, r.time, r.temp, r.vendor, r.lot, r.part, r.drums.map(d => d.no).join('/'), r.main, r.solv, r.hard, r.adj, r.visc, r.imp,
-    r.models.join('、'), fullColor(r), r.gun1, r.gun2, r.id, r.device_id, r.created_at, r.synced ? 'Y' : 'N'].map(esc).join(','));
-  return '\ufeff' + [head.map(esc).join(','), ...lines].join('\r\n');
+  const head = ['日期','調漆時間','塗料溫度','廠商','塗料批號','塗料件號','桶號','主劑用量(KG)','溶劑用量(KG)','硬化劑用量(KG)','調整劑用量(KG)','粘度(秒)','阻抗值(MΩ)','車型別','顏色','噴槍1','噴槍2','紀錄ID','裝置ID','建立時間','已上傳','操作人員工號','操作人員姓名'];
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const keep0 = v => /^0\d/.test(String(v ?? '')) ? '="' + String(v).replace(/"/g, '""') + '"' : q(v);  // Excel 開啟時保留開頭 0
+  const lines = rows.map(r => [q(r.date), q(r.time), q(r.temp), q(r.vendor), keep0(r.lot), q(r.part), keep0(r.drums.map(d => d.no).join('/')), q(r.main), q(r.solv), q(r.hard), q(r.adj), q(r.visc), q(r.imp),
+    q(r.models.join('、')), q(fullColor(r)), q(r.gun1), q(r.gun2), q(r.id), q(r.device_id), q(r.created_at), q(r.synced ? 'Y' : 'N'), keep0(r.operator_id || ''), q(r.operator_name || '')].join(','));
+  return '\ufeff' + [head.map(q).join(','), ...lines].join('\r\n');
 }
 function download(name, text, type){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
@@ -466,30 +638,43 @@ let uploading = false;
 const webAppReady = () => /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(PAINT_WEBAPP_URL);
 const isOnline = () => navigator.onLine !== false;
 
-// 單筆 POST：不帶 headers（瀏覽器以 text/plain 送出，屬 simple request，不觸發 CORS preflight）
-// 只有伺服器明確回 ok:true 且 id 相同才算收到；網路錯誤、逾時、非 JSON 回應一律丟錯（err.network 表示連線問題）
-async function postRecord(r){
+// POST：不帶 headers（瀏覽器以 text/plain 送出，屬 simple request，不觸發 CORS preflight）
+// 網路錯誤、逾時、非 JSON 回應、ok 不是 true 一律丟錯（err.network 表示連線問題）
+async function postJSON(body){
+  return callApi(PAINT_WEBAPP_URL, { method: 'POST', body: JSON.stringify(body), cache: 'no-store', redirect: 'follow' });
+}
+async function apiGet(params){
+  return callApi(PAINT_WEBAPP_URL + '?' + new URLSearchParams(params), { cache: 'no-store', redirect: 'follow' });
+}
+async function callApi(url, opts){
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT) : null;
-  const { synced, synced_at, ...record } = r;
   let res;
   try{
-    res = await fetch(PAINT_WEBAPP_URL, { method: 'POST', body: JSON.stringify({ action: 'paintMix', record }),
-      cache: 'no-store', redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
+    res = await fetch(url, { ...opts, signal: ctrl ? ctrl.signal : undefined });
   }catch(e){
-    const err = new Error(e && e.name === 'AbortError' ? '逾時' : '連線失敗'); err.network = true; throw err;
+    const err = new Error(e && e.name === 'AbortError' ? '逾時 Timeout' : '連線失敗 Connection failed'); err.network = true; throw err;
   }finally{ if(timer) clearTimeout(timer); }
   if(!res.ok){ const err = new Error('HTTP ' + res.status); err.network = res.status >= 500; throw err; }
   let j;
-  try{ j = await res.json(); }catch(e){ throw new Error('伺服器回應不是 JSON（Web App 網址或權限設定有誤？）'); }
-  if(!j || j.ok !== true || j.id !== r.id) throw new Error((j && j.error) || '伺服器未確認收到');
+  try{ j = await res.json(); }catch(e){ throw new Error('伺服器回應不是 JSON（Web App 網址或權限設定有誤？）Bad server response'); }
+  if(!j || j.ok !== true) throw new Error((j && j.error) || '伺服器未確認 Not confirmed by server');
+  return j;
+}
+// 單筆紀錄：只有伺服器明確回 ok:true 且 id 相同才算收到。舊格式紀錄（沒有操作人員等新欄位）照樣送，伺服器留白
+async function postRecord(r){
+  const { synced, synced_at, ...record } = r;
+  // 存檔時名單還沒下載（查無工號）、現在名單查得到 → 上傳時補上姓名（平板上的紀錄不改）
+  if(record.operator_id && !record.operator_name && opName(record.operator_id)){ record.operator_name = opName(record.operator_id); record.operator_found = true; }
+  const j = await postJSON({ action: 'paintMix', record });
+  if(j.id !== r.id) throw new Error('伺服器未確認收到 Not confirmed by server');
   return j;
 }
 
 // 逐筆上傳 synced:false 的紀錄；遇到連線錯誤就停止，剩下的維持待上傳
 async function uploadPending(onProgress){
   const pend = records.filter(r => !r.synced);
-  const result = { ok: 0, fail: 0, skipped: 0, errors: [] };
+  const result = { ok: 0, fail: 0, skipped: 0, errors: [], network: false };
   for(let i = 0; i < pend.length; i++){
     const r = pend[i];
     onProgress(i, pend.length);
@@ -502,28 +687,69 @@ async function uploadPending(onProgress){
     }catch(e){
       result.fail++;
       result.errors.push(`${r.time} ${r.part}：${e.message}`);
-      if(e.network){ result.skipped = pend.length - i - 1; result.fail += result.skipped; break; }
+      if(e.network){ result.network = true; result.skipped = pend.length - i - 1; result.fail += result.skipped; break; }
     }
     drawList();
   }
-  onProgress(pend.length, pend.length);
   return result;
+}
+
+// 下載主檔；Sheet 從未匯入過 → 先送內嵌 MASTER 匯入一次再重新下載。結構不對就丟錯，平板上的舊資料不動
+async function downloadMaster(){
+  let j = await apiGet({ action: 'master' });
+  if(j.needsSeed){
+    await postJSON({ action: 'seedMaster', master: MASTER });
+    j = await apiGet({ action: 'master' });
+  }
+  if(!Array.isArray(j.parts) || !Array.isArray(j.lots) || !j.options) throw new Error('主檔格式不正確（Apps Script 是否已部署新版本？）Bad master data');
+  if(!j.parts.length) throw new Error('塗料主檔是空的，沿用舊資料 Empty master');
+  SM = { at: Date.now(), serverTime: j.serverTime || '', data: masterFromServer(j) };
+  pruneLocal();
+  await Store.set('master', SM); await Store.set('localMaster', LM);
+  rebuildMaster();
+}
+
+// 「上傳」一次做完：上傳紀錄 → 新增主檔 → 下載主檔、員工名單。每一步失敗都不清掉平板上的資料
+async function syncAll(say){
+  const out = { up: null, master: '', roster: '', added: null };
+  // ⓪ Sheet 從未匯入過內嵌 MASTER → 先匯入，再上傳紀錄（否則現場新增的列會讓匯入被判定「分頁已有資料」而跳過）
+  say('⓪ 檢查主檔 Checking master…');
+  try{
+    const j = await apiGet({ action: 'master' });
+    if(j.needsSeed) await postJSON({ action: 'seedMaster', master: MASTER });
+  }catch(e){ /* 連不上時下面的上傳也會失敗並保留待上傳 */ }
+  out.up = await uploadPending((i, n) => say(`① 上傳紀錄 Uploading ${i + 1} / ${n}`));
+  if(out.up.network){ out.master = out.roster = '連線中斷，未更新 Skipped (offline)'; return out; }
+  if(hasLocal()){
+    say('② 新增主檔 Adding new master items…');
+    try{ out.added = (await postJSON({ action: 'addMaster', items: LM })).added; }
+    catch(e){ out.addErr = e.message; }
+  }
+  say('③ 下載主檔 Downloading master data…');
+  try{ await downloadMaster(); out.master = '已更新 Updated'; }
+  catch(e){ out.master = '失敗，沿用平板上的舊資料 Failed, kept old data：' + e.message; }
+  say('④ 下載員工名單 Downloading roster…');
+  try{ roster = await fetchRoster(); await Store.set('roster', roster); out.roster = `已更新 ${roster.list.length} 人 Updated`; }
+  catch(e){ out.roster = '失敗，沿用平板上的舊名單 Failed, kept old roster：' + (e.name === 'AbortError' ? '逾時 Timeout' : e.message); }
+  return out;
 }
 
 $('btnSync').onclick = () => {
   const pend = records.filter(r => !r.synced);
   const ov = document.createElement('div'); ov.className = 'ov';
-  const canUp = pend.length && webAppReady() && isOnline() && !uploading;
+  const canUp = webAppReady() && isOnline() && !uploading;
   const why = !webAppReady() ? '尚未設定上傳網址（PAINT_WEBAPP_URL），請先下載 CSV / JSON 備份。'
-    : !isOnline() ? '目前離線，連上網路後再按上傳。紀錄都保存在這台平板上。'
-    : uploading ? '上傳進行中…' : '';
-  ov.innerHTML = `<div class="sheet"><header><h3>上傳紀錄</h3><button class="btn small" data-x>關閉</button></header>
-    <div class="list"><p>目前有 <b>${pend.length}</b> 筆待上傳、共 ${records.length} 筆紀錄。</p>
-    <p class="note">按「上傳到 Google Sheet」會逐筆送出，伺服器確認收到才標記為「已上傳」；斷線或失敗的紀錄會留著，下次再傳，重複送出也不會在 Sheet 產生重複資料。</p>
+    : !isOnline() ? '目前離線，連上網路後再按上傳。紀錄都保存在這台平板上。<br><span class="en">Offline — records are kept on this tablet.</span>'
+    : uploading ? '上傳進行中… Uploading…' : '';
+  ov.innerHTML = `<div class="sheet"><header><h3>上傳與更新資料 <span class="en">Upload &amp; sync</span></h3><button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
+    <div class="list"><p>目前有 <b>${pend.length}</b> 筆待上傳、共 ${records.length} 筆紀錄。<br><span class="en">${pend.length} pending of ${records.length} records.</span></p>
+    <p class="note">按一次會依序：上傳紀錄 → 新增現場新增的主檔 → 下載最新主檔與員工名單。沒有待上傳紀錄時也可以按，當作更新資料。伺服器確認收到才標記「已上傳」，失敗的留著下次再傳，重複送出不會產生重複資料。<br>
+      <span class="en">One tap: upload records → add new master items → download latest master data and roster. Works with no pending records too.</span></p>
+    <p class="note">${SM ? `資料更新於 ${fmtTime(SM.at)}` : '尚未下載過主檔，目前使用內建資料'}・員工名單 ${roster ? `${roster.list.length} 人，更新於 ${fmtTime(roster.at)}` : '尚未下載'}</p>
     <div class="up-status" data-st>${why}</div>
-    <div class="grid"><button class="btn primary" data-up ${canUp ? '' : 'disabled'}>上傳到 Google Sheet${pend.length ? `（${pend.length} 筆）` : ''}</button>
-    <button class="btn" data-csv>下載全部紀錄（Excel 可開的 CSV）</button>
-    <button class="btn" data-json>備份為 JSON</button></div></div></div>`;
+    <div class="grid"><button class="btn primary" data-up ${canUp ? '' : 'disabled'}>${pend.length ? `上傳 ${pend.length} 筆並更新資料` : '更新資料'} <span class="en">${pend.length ? 'Upload &amp; sync' : 'Sync data'}</span></button>
+    <button class="btn" data-csv>下載全部紀錄（Excel 可開的 CSV）<span class="en">Download CSV</span></button>
+    <button class="btn" data-json>備份為 JSON <span class="en">Backup JSON</span></button></div></div></div>`;
   document.body.appendChild(ov);
   const st = ov.querySelector('[data-st]'), up = ov.querySelector('[data-up]');
   const close = () => ov.remove();
@@ -535,19 +761,23 @@ $('btnSync').onclick = () => {
     uploading = true; up.disabled = true; st.className = 'up-status'; drawList();
     let res;
     try{
-      res = await uploadPending((i, n) => { st.textContent = i < n ? `上傳中… ${i + 1} / ${n}` : '完成'; });
-    }finally{ uploading = false; drawList(); }
-    st.className = 'up-status ' + (res.fail ? 'bad' : 'good');
-    st.textContent = `成功 ${res.ok} 筆、失敗 ${res.fail} 筆` + (res.skipped ? `（其中 ${res.skipped} 筆因連線中斷未送出）` : '');
-    if(res.errors.length){
-      const p = document.createElement('p'); p.className = 'note';
-      p.textContent = '失敗原因：' + res.errors.slice(0, 5).join('；') + (res.errors.length > 5 ? '…' : '');
-      st.after(p);
-    }
+      res = await syncAll(t => { st.textContent = t; });
+    }finally{ uploading = false; drawList(); drawOp(); drawData(); render(); }
+    const u = res.up;
+    st.className = 'up-status ' + (u.fail || /失敗/.test(res.master + res.roster) || res.addErr ? 'bad' : 'good');
+    st.textContent = `紀錄：成功 ${u.ok} 筆、失敗 ${u.fail} 筆` + (u.skipped ? `（其中 ${u.skipped} 筆因連線中斷未送出）` : '');
+    const lines = [];
+    if(u.errors.length) lines.push('失敗原因 Errors：' + u.errors.slice(0, 5).join('；') + (u.errors.length > 5 ? '…' : ''));
+    if(res.added) lines.push(`新增主檔 Added：件號 ${res.added.parts}、批號 ${res.added.lots}、選單 ${res.added.options}`);
+    if(res.addErr) lines.push('新增主檔失敗，下次上傳再補 Add master failed：' + res.addErr);
+    lines.push('主檔 Master：' + res.master);
+    lines.push('員工名單 Roster：' + res.roster);
+    if(SM) lines.push(`資料更新於 ${fmtTime(SM.at)} Data updated`);
+    lines.reverse().forEach(t => { const p = document.createElement('p'); p.className = 'note'; p.textContent = t; st.after(p); });
     const left = records.filter(r => !r.synced).length;
-    up.textContent = left ? `重新上傳（${left} 筆）` : '上傳到 Google Sheet';
-    up.disabled = !left || !isOnline();
-    toast(`上傳結束：成功 ${res.ok} 筆、失敗 ${res.fail} 筆`);
+    up.innerHTML = left ? `重新上傳 ${left} 筆 <span class="en">Retry</span>` : '更新資料 <span class="en">Sync data</span>';
+    up.disabled = !isOnline();
+    toast(`上傳結束：成功 ${u.ok} 筆、失敗 ${u.fail} 筆 Done: ${u.ok} ok, ${u.fail} failed`);
   };
 };
 
@@ -555,7 +785,7 @@ $('btnSync').onclick = () => {
 function drawNet(){
   const on = isOnline(), p = $('netPill');
   p.className = 'pill ' + (on ? 'online' : 'offline');
-  p.textContent = on ? '● 線上' : '○ 離線';
+  p.innerHTML = on ? '● 線上 <span class="en">Online</span>' : '○ 離線 <span class="en">Offline</span>';
 }
 window.addEventListener('online', drawNet);
 window.addEventListener('offline', drawNet);
@@ -563,29 +793,28 @@ window.addEventListener('offline', drawNet);
 /* ---------- 設定 ---------- */
 $('btnSet').onclick = () => {
   const ov = document.createElement('div'); ov.className = 'ov';
-  const ta = (id, label, arr) => `<div class="set-block"><label class="f" for="${id}">${label}（一行一項）</label><textarea class="fld" id="${id}">${arr.join('\n')}</textarea></div>`;
-  ov.innerHTML = `<div class="sheet"><header><h3>設定</h3><button class="btn small" data-x>取消</button></header>
+  const ta = (id, label, arr) => `<div class="set-block"><label class="f" for="${id}">${label}（一行一項）</label><textarea class="fld" id="${id}">${esc(arr.join('\n'))}</textarea></div>`;
+  ov.innerHTML = `<div class="sheet"><header><h3>設定 <span class="en">Settings</span></h3><button class="btn small" data-x>取消 <span class="en">Cancel</span></button></header>
     <div class="list">
-      <p class="note">下拉選單的內容和顯示哪些欄位，都可以隨時調整，不用改程式。件號、批號等主檔在正式版會另外做管理頁。</p>
-      ${ta('sVendors','廠商',S.vendors)}${ta('sModels','車型別',S.models)}${ta('sColors','顏色',S.colors)}${ta('sImp','阻抗值選項',S.imp)}
+      <p class="note">件號、批號、廠商、車型、顏色改在 Google Sheet「塗料主檔」「批號主檔」「下拉選單」維護，按「上傳」時下載到平板。<br><span class="en">Master data is maintained in the Google Sheet and downloaded when you tap Upload.</span></p>
+      ${ta('sImp','阻抗值選項 <span class="en">Resistance options</span>',S.imp)}
       <div class="chk"><input type="checkbox" id="sAdj" ${S.showAdj ? 'checked' : ''}><label for="sAdj">顯示「調整劑用量」欄位</label></div>
       <div class="chk"><input type="checkbox" id="sGun" ${S.showGun ? 'checked' : ''}><label for="sGun">顯示「噴槍圈數設定」欄位</label></div>
-      <div class="chk"><input type="checkbox" id="sDark" ${document.documentElement.dataset.theme === 'dark' ? 'checked' : ''}><label for="sDark">深色畫面</label></div>
+      <div class="chk"><input type="checkbox" id="sDark" ${document.documentElement.dataset.theme === 'dark' ? 'checked' : ''}><label for="sDark">深色畫面 <span class="en">Dark mode</span></label></div>
     </div>
-    <footer><button class="btn" data-reset>還原預設</button><button class="btn primary" data-ok>儲存設定</button></footer></div>`;
+    <footer><button class="btn" data-reset>還原預設 <span class="en">Reset</span></button><button class="btn primary" data-ok>儲存設定 <span class="en">Save</span></button></footer></div>`;
   document.body.appendChild(ov);
   const close = () => ov.remove();
   ov.querySelector('[data-x]').onclick = close;
   const lines = id => ov.querySelector('#' + id).value.split('\n').map(s => s.trim()).filter(Boolean);
   ov.querySelector('[data-ok]').onclick = async () => {
-    S = { vendors: lines('sVendors'), models: lines('sModels'), colors: lines('sColors'), imp: lines('sImp'),
-      showAdj: ov.querySelector('#sAdj').checked, showGun: ov.querySelector('#sGun').checked };
+    S = { imp: lines('sImp'), showAdj: ov.querySelector('#sAdj').checked, showGun: ov.querySelector('#sGun').checked };
     document.documentElement.dataset.theme = ov.querySelector('#sDark').checked ? 'dark' : 'light';
     await Store.set('settings', S); await Store.set('theme', document.documentElement.dataset.theme);
-    close(); render(); toast('設定已儲存');
+    close(); render(); toast('設定已儲存 Saved');
   };
   ov.querySelector('[data-reset]').onclick = async () => {
-    if(!confirm('把下拉選單與欄位設定還原為預設？（不會刪除任何紀錄）')) return;
+    if(!confirm('把欄位設定還原為預設？（不會刪除任何紀錄）')) return;
     S = {...DEF_SET}; await Store.set('settings', S); close(); render();
   };
 };
@@ -595,12 +824,39 @@ $('btnSet').onclick = () => {
   const ok = await Store.init();
   if(!ok){ const b = $('banner'); b.hidden = false; b.textContent = '這個瀏覽器無法永久儲存資料，關閉頁面後紀錄會消失。請改用 Chrome 直接開啟。'; }
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
-  const saved = await Store.get('settings'); if(saved) S = {...DEF_SET, ...saved};
   const th = await Store.get('theme'); if(th) document.documentElement.dataset.theme = th;
   lastTemp = (await Store.get('lastTemp')) || 20;
   deviceId = await Store.get('deviceId'); if(!deviceId){ deviceId = 'dev-' + uid().slice(0, 8); await Store.set('deviceId', deviceId); }
-  records = await Store.all();
-  f = fresh(); render(); drawList(); drawNet();
+  records = await Store.all();   // 舊版存的紀錄原樣保留（同一個資料庫、同一個版本，沒有升級動作）
+  SM = (await Store.get('master')) || null;
+  LM = { parts: {}, lots: [], vendors: [], models: [], colors: [], ...((await Store.get('localMaster')) || {}) };
+  roster = (await Store.get('roster')) || null;
+  op = (await Store.get('operator')) || null;
+  recentOps = (await Store.get('recentOps')) || [];
+  rebuildMaster();
+  // 舊版設定裡自訂的廠商／車型／顏色：主檔沒有的轉成現場新增，上傳時補進 Sheet，不會遺失
+  const saved = await Store.get('settings');
+  if(saved){
+    if(!(await Store.get('settingsListsMigrated'))){
+      for(const v of saved.vendors || []) await addLocal('vendor', v);
+      for(const v of saved.models || []) await addLocal('model', v);
+      for(const v of saved.colors || []) await addLocal('color', v);
+      await Store.set('settingsListsMigrated', true);
+    }
+    S = { ...DEF_SET, imp: saved.imp || DEF_SET.imp, showAdj: !!saved.showAdj, showGun: !!saved.showGun };
+  }
+  // 舊版存下的紀錄裡若有主檔沒有的件號／批號／車型／顏色，一次轉成現場新增，上傳時補進 Sheet
+  if(!(await Store.get('recordsMasterMigrated'))){
+    for(const r of records){
+      if(r.vendor) await addLocal('vendor', r.vendor);
+      if(r.part){ await addLocal('part', r.part, { v: r.vendor }); if(r.lot) await addLocal('lot', r.lot, { part: r.part }); }
+      for(const m of r.models || []) await addLocal('model', m);
+      if(r.color) await addLocal('color', r.color);
+    }
+    await Store.set('recordsMasterMigrated', true);
+  }
+  f = fresh(); render(); drawList(); drawNet(); drawOp(); drawData();
+  if(!op) chooseOp();
 })();
 
 // 離線快取：scope 限定 paint-mixing/，不影響 scrap/ 或其他看板
