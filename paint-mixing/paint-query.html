@@ -185,6 +185,10 @@
   .concl { margin: 10px 0 4px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); font-size: 14px; line-height: 1.6; }
   .concl.few { border-color: var(--warn); color: var(--warn); }
   input.inp.num { width: 90px; }
+  /* 追溯查詢 */
+  table.result tr.pick { cursor: pointer; }
+  table.result tr.sel { background: var(--row-hover); outline: 1px solid var(--accent); }
+  .tr-sub { font-size: 14px; color: var(--text); margin: 14px 0 6px; font-weight: 700; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 6px;
     background: var(--panel); color: var(--text); border: 1px solid var(--ok); box-shadow: var(--shadow); }
 </style>
@@ -305,6 +309,21 @@
       <div class="legend"><span><i class="o"></i>歷史資料</span><span><i class="n"></i>新資料（平板）</span><span style="color:var(--warn)">— 迴歸線</span></div>
       <p class="an-note" id="scatterNote"></p>
     </div>
+  </section>
+
+  <section class="panel" id="tracePanel">
+    <h2 class="panel-title">TRACE<span class="zh">追溯查詢（依生產日期、時間、車型、顏色找當時用的調漆紀錄；不受上方篩選影響）</span></h2>
+    <div class="filters">
+      <div><label for="tDate">日期</label><input type="date" id="tDate"></div>
+      <div><label for="tFrom">時間（起）</label><input type="time" id="tFrom"></div>
+      <div><label for="tTo">時間（迄）</label><input type="time" id="tTo"></div>
+      <div><label for="tModel">車型</label><select id="tModel"></select></div>
+      <div><label for="tColor">顏色</label><select id="tColor"></select></div>
+      <div><button type="button" class="btn primary" id="tGo">查詢</button></div>
+    </div>
+    <div class="hint">時間是調漆時間，可只填起或迄；車型、顏色可留「全部」。點一筆可看同一桶與同一批號的其他紀錄。前中後段依「桶序位置」的 N 計算。</div>
+    <div id="traceBox" style="margin-top:10px"></div>
+    <div id="traceDetail"></div>
   </section>
 
   <section class="panel">
@@ -730,7 +749,7 @@
 
   // 給比較分析與匯出使用
   window.PQ = { get all() { return ALL; }, get drums() { return DRUMS; }, get stock() { return STOCK; }, get view() { return view; },
-    filterRows, getFilter, mean, sd, esc, fmtN, str, num, toast, showTop, VENDOR_ORDER, TYPE_ORDER, NO_TYPE };
+    filterRows, getFilter, mean, sd, esc, fmtN, str, num, toast, showTop, setOptions, countBy, byCount, VENDOR_ORDER, TYPE_ORDER, NO_TYPE };
 
   loadAll();
 })();
@@ -755,7 +774,7 @@
     gran = b.dataset.gran; document.querySelectorAll('[data-gran]').forEach(x => x.setAttribute('aria-pressed', x === b)); render();
   }));
   ['vType', 'lPart', 'dLot', 'sPart', 'gLot'].forEach(id => $(id).addEventListener('change', () => { $(id).dataset.user = '1'; render(); }));
-  $('gN').addEventListener('input', render);
+  $('gN').addEventListener('input', () => { render(); if (window.PQ_onSegN) window.PQ_onSegN(); });
   let rt = null; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
 
   window.PQ_onApply = () => { last = Date.now(); render(); };
@@ -1361,6 +1380,83 @@
     PQ.toast(`已匯出桶序分析：明細 ${x.n} 筆（列入分段 ${x.items} 筆）`);
   }));
   PQ.xlsx = { buildDaily, buildAnalysis, buildSeg, workbook };
+})();
+</script>
+<script>
+/* ---------- 追溯查詢：依生產日期、時間、車型、顏色找當時用的調漆紀錄（不受上方篩選影響） ---------- */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const PQ = window.PQ, esc = PQ.esc;
+  let lastAll = null, result = [], picked = null, noTime = 0;
+  const normT = t => { const m = /(\d{1,2})\s*[:：]\s*(\d{2})/.exec(String(t || '')); return m ? m[1].padStart(2, '0') + ':' + m[2] : ''; };
+  const U = v => String(v || '').trim().toUpperCase();
+  const sameLot = (a, b) => U(a.part) === U(b.part) && U(a.lot) === U(b.lot);
+  const numDrums = r => r.src === '新' ? r.drums.filter(d => /^\d+$/.test(d)).map(Number) : [];
+  // 車型、顏色選項：資料重新載入時更新一次
+  const prev = window.PQ_onApply;
+  window.PQ_onApply = v => {
+    if (prev) prev(v);
+    if (PQ.all === lastAll) return;
+    lastAll = PQ.all;
+    PQ.setOptions($('tModel'), PQ.byCount(PQ.countBy(PQ.all, r => r.modelList)), '全部');
+    PQ.setOptions($('tColor'), PQ.byCount(PQ.countBy(PQ.all, r => r.color)), '全部');
+  };
+  function segText(r) {
+    if (r.src !== '新') return '—';
+    const s = PQ.seg.segOf(r, PQ.seg.segN());
+    if (s.seg) return s.seg + '段';
+    if (s.segs) return '跨段（' + s.segs.join('／') + '）';
+    return '—（' + s.reason + '）';
+  }
+  const f3 = v => v == null ? '' : v.toFixed(3);
+  function rowHtml(r, i, withDate) {
+    const abn = r.abn ? '⚠ ' + esc(r.abnItems) + (r.abnReason ? '・' + esc(r.abnReason) : '') : (r.status === '需確認' ? '需確認' : '');
+    return `<tr class="${i != null ? 'pick' : ''}${picked === r ? ' sel' : ''}${r.abn ? ' abn' : ''}"${i != null ? ` data-i="${i}"` : ''}>` +
+      `<td><span class="src ${r.src === '新' ? 'n' : 'o'}">${r.src}</span></td>` + (withDate ? `<td>${esc(r.date || r.period || '')}</td>` : '') +
+      `<td>${esc(r.time)}</td><td>${esc(r.part)}</td><td>${esc(r.lot)}</td><td>${esc(r.drumText)}</td><td>${esc(segText(r))}</td>` +
+      `<td class="num">${r.visc == null ? '' : r.visc.toFixed(2)}</td><td class="num">${f3(r.solvRatio)}</td><td class="num">${r.temp == null ? '' : r.temp}</td>` +
+      `<td>${esc(r.models)}</td><td>${esc((r.esd === 'Y' ? '靜電' : '') + r.color)}</td><td>${esc(r.opId ? r.opId + ' ' + r.opName : '')}</td><td class="flag">${abn}</td></tr>`;
+  }
+  function tableHtml(rows, withDate, pick) {
+    if (!rows.length) return '<div class="empty">沒有資料</div>';
+    return `<div class="tbl-wrap"><table class="result"><thead><tr><th>來源</th>${withDate ? '<th>日期</th>' : ''}<th>時間</th><th>件號</th><th>批號</th><th>桶號/總桶數</th><th>前中後段</th>` +
+      `<th class="num">粘度</th><th class="num">溶劑比例</th><th class="num">溫度</th><th>車型</th><th>顏色</th><th>操作人員</th><th>異常</th></tr></thead><tbody>` +
+      rows.map((r, i) => rowHtml(r, pick ? i : null, withDate)).join('') + '</tbody></table></div>';
+  }
+  function run() {
+    const d = $('tDate').value;
+    if (!d) { PQ.toast('請先輸入日期'); $('tDate').focus(); return; }
+    const from = $('tFrom').value, to = $('tTo').value, model = $('tModel').value, color = $('tColor').value;
+    noTime = 0;
+    result = PQ.all.filter(r => r.date === d && (!model || r.modelList.indexOf(model) >= 0) && (!color || r.color === color)).filter(r => {
+      if (!from && !to) return true;
+      const t = normT(r.time); if (!t) { noTime++; return false; }
+      return (!from || t >= from) && (!to || t <= to);
+    }).sort((a, b) => normT(a.time).localeCompare(normT(b.time)) || a.seq - b.seq);
+    picked = null; draw();
+  }
+  function draw() {
+    const cond = [$('tDate').value, ($('tFrom').value || $('tTo').value) ? ($('tFrom').value || '…') + '～' + ($('tTo').value || '…') : '', $('tModel').value, $('tColor').value].filter(Boolean).join('・');
+    $('traceBox').innerHTML = `<div class="notes" style="margin:0 0 8px">${esc(cond)}：<b>${result.length}</b> 筆` + (noTime ? `<span>另有 ${noTime} 筆沒有調漆時間（未列入）</span>` : '') + '</div>' + tableHtml(result, false, true);
+    $('traceBox').querySelectorAll('tr.pick').forEach(tr => tr.addEventListener('click', () => { picked = result[+tr.dataset.i]; draw(); drawDetail(); }));
+    if (!picked) $('traceDetail').innerHTML = '';
+  }
+  function drawDetail() {
+    const r = picked; if (!r) return;
+    const nos = numDrums(r);
+    const byTime = (a, b) => (a.date + normT(a.time)).localeCompare(b.date + normT(b.time)) || a.seq - b.seq;
+    const sameDrum = nos.length ? PQ.all.filter(x => x !== r && x.src === '新' && sameLot(x, r) && numDrums(x).some(n => nos.indexOf(n) >= 0)).sort(byTime) : [];
+    const sameLotRows = PQ.all.filter(x => x !== r && sameLot(x, r)).sort(byTime);
+    const head = `${esc(r.date)} ${esc(r.time)}　${esc(r.part)}　批號 ${esc(r.lot)}　桶 ${esc(r.drumText || '—')}`;
+    $('traceDetail').innerHTML = `<div class="tr-sub">同一桶的其他紀錄（${head}）：${sameDrum.length} 筆</div>` +
+      (nos.length ? tableHtml(sameDrum, true, false) : '<div class="empty">這筆沒有可比對的桶號（無標示或歷史資料）</div>') +
+      `<div class="tr-sub">同一批號（${esc(r.part)}｜${esc(r.lot)}）的其他紀錄：${sameLotRows.length} 筆</div>` + tableHtml(sameLotRows, true, false);
+  }
+  $('tGo').addEventListener('click', run);
+  ['tDate', 'tFrom', 'tTo'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') run(); }));
+  window.PQ_onSegN = () => { if (result.length) draw(); if (picked) drawDetail(); };
+  PQ.trace = { run, get result() { return result; }, pick: i => { picked = result[i]; draw(); drawDetail(); } };
 })();
 </script>
 </body>
