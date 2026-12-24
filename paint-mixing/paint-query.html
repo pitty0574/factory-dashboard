@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>調漆紀錄查詢</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  /* 風格比照 scrap/scrap-query.html（SCADA 深色／淺色） */
+  :root, [data-theme="dark"] {
+    --bg: #0a1120;
+    --panel: #101a2e;
+    --panel-2: #0c1527;
+    --border: #1e3557;
+    --text: #d8e4f5;
+    --muted: #7d91ae;
+    --accent: #00c8ff;
+    --accent-ink: #001a24;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, .13);
+    --err: #f87171;
+    --err-bg: rgba(248, 113, 113, .14);
+    --row-hover: rgba(0, 200, 255, .07);
+    --glow: 0 0 10px rgba(0, 200, 255, .25);
+    --shadow: 0 4px 24px rgba(0, 0, 0, .6);
+    --old: #9aa8bd;
+    --new: #00c8ff;
+  }
+  [data-theme="light"] {
+    --bg: #e9eef5;
+    --panel: #ffffff;
+    --panel-2: #f5f8fc;
+    --border: #b9c8dc;
+    --text: #12233b;
+    --muted: #5a6b84;
+    --accent: #0072b5;
+    --accent-ink: #ffffff;
+    --ok: #15803d;
+    --warn: #b45309;
+    --warn-bg: rgba(180, 83, 9, .09);
+    --err: #c62828;
+    --err-bg: rgba(198, 40, 40, .08);
+    --row-hover: rgba(0, 114, 181, .05);
+    --glow: none;
+    --shadow: 0 2px 14px rgba(0, 0, 0, .18);
+    --old: #7b8798;
+    --new: #0072b5;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft JhengHei", "微軟正黑體", "Noto Sans TC", system-ui, sans-serif;
+    font-size: 15px;
+  }
+  .wrap { max-width: 1560px; margin: 0 auto; padding: 0 16px 40px; }
+  [hidden], .hidden { display: none !important; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 0; margin-bottom: 14px;
+    border-bottom: 2px solid var(--accent);
+  }
+  .brand .en { font-family: "Orbitron", sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 2px; color: var(--accent); }
+  .brand .zh { font-size: 14px; color: var(--muted); }
+  .hdr-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .btn {
+    min-height: 40px; padding: 0 16px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+    font-size: 15px; font-family: inherit; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; box-shadow: var(--glow); }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .btn.sm { min-height: 32px; padding: 0 12px; font-size: 14px; }
+  .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 14px; margin-bottom: 14px;
+  }
+  .panel-title { font-family: "Orbitron", sans-serif; font-size: 13px; letter-spacing: 1.5px; color: var(--accent); margin: 0 0 10px; }
+  .panel-title .zh { font-family: inherit; letter-spacing: 0; color: var(--muted); margin-left: 6px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .panel-head .panel-title { margin: 0; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+  .filters + .filters { margin-top: 12px; }
+  .filters label, .fl { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .filters input, .filters select, select.inp, input.inp {
+    min-height: 40px; padding: 0 10px; font-size: 15px; font-family: inherit;
+    color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+  }
+  .filters input[type="text"] { width: 170px; }
+  #fPart { width: 230px; }
+  .chk { display: flex; align-items: center; gap: 6px; min-height: 40px; font-size: 15px; color: var(--text); cursor: pointer; }
+  .chk input { width: 18px; height: 18px; min-height: 0; }
+  .quick { display: flex; gap: 6px; }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .sugg { color: var(--warn); }
+  .sugg button { color: var(--accent); background: none; border: 0; text-decoration: underline; cursor: pointer; font: inherit; padding: 0 2px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+  .kpi .k { font-size: 13px; color: var(--muted); }
+  .kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .v small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+  .kpi.abn .v { color: var(--err); }
+  .notes { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--muted); }
+  .notes b { color: var(--warn); }
+
+  table.result { width: 100%; border-collapse: collapse; }
+  table.result th, table.result td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  table.result th { font-size: 13px; color: var(--muted); font-weight: 400; position: sticky; top: 0; background: var(--panel); }
+  table.result td.num, table.result th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.result tbody tr:hover { background: var(--row-hover); }
+  table.result tr.need { background: var(--warn-bg); }
+  table.result tr.need td.flag { color: var(--warn); white-space: normal; min-width: 180px; }
+  table.result tr.abn td.flag { color: var(--err); white-space: normal; min-width: 180px; }
+  table.result .orig { font-size: 12px; color: var(--muted); display: block; }
+  table.result .nodate { color: var(--muted); font-style: italic; }
+  .tbl-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: 6px; }
+  .src { font-size: 12px; padding: 1px 7px; border-radius: 9px; border: 1px solid currentColor; }
+  .src.n { color: var(--new); } .src.o { color: var(--old); }
+  .pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 8px; font-size: 14px; color: var(--muted); }
+
+  .empty { text-align: center; color: var(--muted); padding: 20px 0; }
+  .msg { padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; }
+  .msg.err { color: var(--err); background: var(--err-bg); border: 1px solid var(--err); }
+  .msg.info { color: var(--muted); border: 1px solid var(--border); }
+  .loadbar { font-size: 14px; color: var(--muted); margin: -6px 0 12px; }
+  .loadbar b { color: var(--text); font-weight: 600; }
+
+  .modal-mask { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); }
+  .modal { width: min(380px, calc(100% - 32px)); padding: 20px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--glow); }
+  .modal-title { font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+  .modal-sub { font-size: 14px; color: var(--muted); margin-bottom: 14px; }
+  .modal input { width: 100%; }
+  .modal .msg { margin: 10px 0 0; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 6px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--ok); box-shadow: var(--shadow); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="en">PAINT QUERY</div>
+      <div class="zh">調漆紀錄｜查詢・比較・匯出（唯讀）</div>
+    </div>
+    <div class="hdr-btns">
+      <button type="button" class="btn" id="reloadBtn" title="只重新抓新資料（調漆紀錄、桶號明細、批號庫存）">↻ 更新新資料</button>
+      <button type="button" class="btn" id="histBtn">重新下載歷史資料</button>
+      <button type="button" class="btn" id="keyBtn">更換密碼</button>
+      <button type="button" class="btn" id="themeBtn" title="切換深淺色">☀ 淺色</button>
+    </div>
+  </header>
+
+  <div id="topMsg" class="msg hidden"></div>
+  <div class="loadbar" id="loadBar"></div>
+
+  <section class="panel">
+    <h2 class="panel-title">FILTER<span class="zh">篩選條件</span></h2>
+    <div class="filters">
+      <div><label for="fFrom">起日</label><input type="date" id="fFrom"></div>
+      <div><label for="fTo">迄日</label><input type="date" id="fTo"></div>
+      <div><span class="fl">快速</span><div class="quick">
+        <button type="button" class="btn sm" data-range="m1">本月</button>
+        <button type="button" class="btn sm" data-range="m3">近 3 個月</button>
+        <button type="button" class="btn sm" data-range="y">今年</button>
+        <button type="button" class="btn sm" data-range="all">全部</button></div></div>
+      <div><label for="fSrc">來源</label><select id="fSrc"><option value="">全部</option><option value="新">新（平板）</option><option value="舊">舊（歷史）</option></select></div>
+      <div><label for="fVendor">廠商</label><select id="fVendor"></select></div>
+      <div><label for="fType">種類</label><select id="fType"></select></div>
+    </div>
+    <div class="filters">
+      <div><label for="fPart">件號（可輸入任一段，多個用空白分開）</label><input type="text" id="fPart" list="partList" autocomplete="off" spellcheck="false" placeholder="例 pa04 tp001"><datalist id="partList"></datalist></div>
+      <div><label for="fLot">批號</label><input type="text" id="fLot" autocomplete="off" spellcheck="false"></div>
+      <div><label for="fModel">車型</label><select id="fModel"></select></div>
+      <div><label for="fColor">顏色</label><select id="fColor"></select></div>
+      <div><label for="fOp">操作人員</label><select id="fOp"></select></div>
+      <label class="chk"><input type="checkbox" id="fAbn">只看異常</label>
+      <div><button type="button" class="btn" id="clearBtn">清除條件</button></div>
+    </div>
+    <div class="hint" id="partHint"></div>
+  </section>
+
+  <section class="panel">
+    <h2 class="panel-title">SUMMARY<span class="zh">統計（不含需確認資料，除非勾選加入）</span></h2>
+    <div class="kpis">
+      <div class="kpi"><div class="k">筆數</div><div class="v" id="kCount">–</div></div>
+      <div class="kpi"><div class="k">主劑總量</div><div class="v" id="kMain">–</div></div>
+      <div class="kpi"><div class="k">平均溶劑比例（溶劑 ÷ 主劑）</div><div class="v" id="kRatio">–</div></div>
+      <div class="kpi"><div class="k">平均粘度</div><div class="v" id="kVisc">–</div></div>
+      <div class="kpi abn"><div class="k">異常筆數（平板紀錄的異常項目）</div><div class="v" id="kAbn">–</div></div>
+    </div>
+    <div class="notes">
+      <label class="chk" id="undatedBox" hidden><input type="checkbox" id="fUndated"><span id="undatedTxt"></span></label>
+      <label class="chk" id="needBox" hidden><input type="checkbox" id="fNeed"><span id="needTxt"></span></label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2 class="panel-title">DETAIL<span class="zh" id="detailTitle">明細</span></h2>
+    </div>
+    <div id="detailBox"><div class="empty">載入中…</div></div>
+  </section>
+</div>
+
+<div class="modal-mask hidden" id="loginModal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+  <form class="modal" id="loginForm">
+    <div class="modal-title" id="loginTitle">查詢密碼</div>
+    <div class="modal-sub">請輸入調漆紀錄查詢密碼（瀏覽器會記住，之後不用再輸入）。</div>
+    <input type="password" class="inp" id="loginKey" autocomplete="current-password" required>
+    <div class="msg err hidden" id="loginErr"></div>
+    <div class="modal-actions"><button type="submit" class="btn primary" id="loginOk">確認</button></div>
+  </form>
+</div>
+<div class="toast hidden" id="toast" role="status"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- 設定 ---------- */
+  // 與平板 paint-mixing.html 相同的「調漆紀錄表」Apps Script 網址；查詢只用唯讀的 action=query
+  const PAINT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwV0R-eCe_Oykz-NDon0IUMouDMJrZXUqx4Ea4O5Q75MPqB5g3HNByvOEowQAkku0kjrg/exec';
+  const BATCH = 2000;          // Code.gs 每批上限
+  const TIMEOUT = 60000;
+  const PAGE_SIZE = 100;
+  const LS_KEY = 'paintQueryKey', LS_THEME = 'paintQueryTheme';
+  const VENDOR_ORDER = ['健裕', '華山', '敦陽'];
+  const TYPE_ORDER = ['底漆', '面漆', '金油', '溶劑', '硬化劑'];
+  const NO_TYPE = '（未分類）';
+
+  // 表頭名稱 ↔ 欄位（依名稱找欄，欄位順序變動不影響）
+  const HIST_COLS = { id: '歷史ID', date: '日期', period: '期間', time: '調漆時間', temp: '塗料溫度', vendor: '廠商', lot: '塗料批號', part: '塗料件號', type: '種類',
+    main: '主劑用量(KG)', solv: '溶劑用量(KG)', hard: '硬化劑用量(KG)', solvRatio: '溶劑比例', hardRatio: '硬化劑比例', visc: '粘度(秒)', imp: '阻抗值(MΩ)',
+    models: '車型別', color: '顏色', esd: '靜電', spray: '噴塗方式', gun1: '噴槍1', gun2: '噴槍2', hb: '高沸添加量(g)', lb: '低沸添加量(g)', note: '備註',
+    status: '資料狀態', statusReason: '需確認原因', fixed: '已修正內容', origin: '來源' };
+  const MIX_COLS = { date: '日期', time: '調漆時間', temp: '塗料溫度', vendor: '廠商', lot: '塗料批號', part: '塗料件號', drums: '桶號', main: '主劑用量(KG)',
+    solv: '溶劑用量(KG)', hard: '硬化劑用量(KG)', adj: '調整劑用量(KG)', visc: '粘度(秒)', imp: '阻抗值(MΩ)', models: '車型別', color: '顏色', gun1: '噴槍1', gun2: '噴槍2',
+    id: '紀錄ID', createdAt: '建立時間', opId: '操作人員工號', opName: '操作人員姓名', total: '總桶數', solventType: '溶劑種類', hb: '高沸添加量(g)', lb: '低沸添加量(g)',
+    adjNote: '調整劑備註', abnItems: '異常項目', abnReason: '異常原因', type: '種類', solvPart: '溶劑件號', hardPart: '硬化劑件號' };
+  const DRUM_COLS = { id: '紀錄ID', date: '日期', lot: '塗料批號', no: '桶號', qty: '該桶用量', part: '塗料件號', total: '總桶數' };
+  const STOCK_COLS = { part: '件號', lot: '批號', total: '總桶數', maxDrum: '使用中桶號', unopened: '未開桶數', remainKg: '剩餘KG', lastDate: '最後使用日' };
+
+  const $ = id => document.getElementById(id);
+  let key = lsGet(LS_KEY) || '';
+  let ALL = [];              // 合併後的紀錄（新＋舊）
+  let DRUMS = [], STOCK = [], TYPO = {};
+  let META = { histAt: null, histN: 0, newAt: null };
+  let view = { list: [], stat: [], page: 0 };
+  let loading = false, toastTimer = null;
+
+  /* ---------- 共用 ---------- */
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const fmtTime = t => { const d = new Date(t); return ymd(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const str = v => v == null ? '' : String(v).trim();
+  function num(v) { const s = str(v).replace(/,/g, ''); if (s === '') return null; const n = Number(s); return isFinite(n) ? n : null; }
+  function normDate(v) { const m = str(v).match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/); return m ? m[1] + '-' + pad(m[2]) + '-' + pad(m[3]) : ''; }
+  const normPart = s => str(s).toUpperCase().replace(/[-\s_]/g, '');
+  const splitModels = s => str(s).split(/[、,，.．\s/]+/).map(str).filter(Boolean);
+  const fmtN = (v, d) => v == null || !isFinite(v) ? '–' : v.toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const cell = v => v == null ? '' : v;
+  function mean(a) { a = a.filter(x => x != null); return a.length ? a.reduce((s, x) => s + x, 0) / a.length : null; }
+  function sd(a) { a = a.filter(x => x != null); if (a.length < 2) return null; const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) * (x - m), 0) / (a.length - 1)); }
+
+  function showTop(type, text) { const m = $('topMsg'); m.className = 'msg ' + type; m.textContent = text; }
+  function hideTop() { $('topMsg').className = 'msg hidden'; }
+  function toast(text) { const t = $('toast'); t.textContent = text; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4000); }
+
+  /* ---------- 主題 ---------- */
+  function applyTheme(t) { document.documentElement.setAttribute('data-theme', t); $('themeBtn').textContent = t === 'dark' ? '☀ 淺色' : '☾ 深色'; }
+  applyTheme(lsGet(LS_THEME) === 'light' ? 'light' : 'dark');
+  $('themeBtn').addEventListener('click', () => {
+    const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(t); lsSet(LS_THEME, t); if (window.PQ_onTheme) window.PQ_onTheme();
+  });
+
+  /* ---------- IndexedDB：歷史資料只下載一次 ---------- */
+  const DB = (() => {
+    let db = null;
+    const open = () => db ? Promise.resolve(db) : new Promise(res => {
+      try {
+        const rq = indexedDB.open('paint-query', 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+        rq.onsuccess = () => { db = rq.result; res(db); };
+        rq.onerror = rq.onblocked = () => res(null);
+      } catch (e) { res(null); }
+    });
+    const run = (mode, fn) => open().then(d => d ? new Promise((res, rej) => {
+      const t = d.transaction('kv', mode); const r = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error);
+    }) : undefined);
+    return { get: k => run('readonly', s => s.get(k)).catch(() => undefined), set: (k, v) => run('readwrite', s => s.put(v, k)).catch(() => undefined) };
+  })();
+
+  /* ---------- Apps Script（唯讀 query；密碼放在 POST body，不出現在網址） ---------- */
+  async function query(sheet, offset) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), TIMEOUT);
+    let res;
+    try {
+      res = await fetch(PAINT_WEBAPP_URL, { method: 'POST', body: JSON.stringify({ action: 'query', key, sheet, offset, limit: BATCH }), cache: 'no-store', redirect: 'follow', signal: ctrl.signal });
+    } catch (e) { throw new Error(e.name === 'AbortError' ? '連線逾時' : '連線失敗'); }
+    finally { clearTimeout(timer); }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let j; try { j = await res.json(); } catch (e) { throw new Error('伺服器回應不是 JSON（Apps Script 是否已部署新版本？）'); }
+    if (!j.ok) { const err = new Error(j.error || '查詢失敗'); err.auth = !!j.auth; throw err; }
+    return j;
+  }
+  // 分批讀完整個分頁 → {header, rows}
+  async function fetchAll(sheet, onProgress) {
+    let offset = 0, header = [], rows = [];
+    do {
+      const j = await query(sheet, offset);
+      header = j.header; rows = rows.concat(j.rows);
+      if (onProgress) onProgress(rows.length, j.total);
+      offset = j.next;
+    } while (offset != null);
+    return { header, rows };
+  }
+  // 依表頭名稱轉成物件；整列空白略過
+  function toObjects(t, cols) {
+    const idx = {}; t.header.forEach((h, i) => { h = str(h); if (h && !(h in idx)) idx[h] = i; });
+    return t.rows.filter(r => r.some(v => str(v) !== '')).map(r => {
+      const o = {}; for (const k in cols) o[k] = cols[k] in idx ? str(r[idx[cols[k]]]) : ''; return o;
+    });
+  }
+
+  /* ---------- 合併新／舊資料 ---------- */
+  function splitDrums(s) { return str(s).split(/[、,，/]+/).map(str).filter(Boolean); }   // 「3、4」與舊格式「012/013」都拆成多桶
+  function drumText(nos, total) { return nos.map(n => total ? n + '/' + total : n).join('、'); }
+  const ratio = (a, main) => a != null && main ? a / main : null;
+
+  function fromHist(h) {
+    const orig = h.part, fixed = TYPO[orig.toUpperCase()];
+    const main = num(h.main), solv = num(h.solv), hard = num(h.hard);
+    return {
+      src: '舊', id: h.id, date: normDate(h.date), period: h.period, time: h.time, temp: num(h.temp), vendor: h.vendor, lot: h.lot,
+      part: fixed || orig, partOrig: fixed && fixed !== orig ? orig : '', type: h.type, drums: [], total: null, drumText: '',
+      main, solv, hard, adj: null, hb: num(h.hb), lb: num(h.lb),
+      solvRatio: main ? ratio(solv, main) : num(h.solvRatio), hardRatio: main ? ratio(hard, main) : num(h.hardRatio),
+      visc: num(h.visc), imp: num(h.imp), models: h.models, modelList: splitModels(h.models), color: h.color, esd: /^(Y|是|1|TRUE)$/i.test(h.esd) ? 'Y' : (h.esd ? 'N' : ''),
+      spray: h.spray, gun1: h.gun1, gun2: h.gun2, opId: '', opName: '', solventType: '', solvPart: '', hardPart: '', adjNote: '',
+      abnItems: '', abnReason: '', abn: false, status: h.status === '需確認' ? '需確認' : '正常', statusReason: h.statusReason, fixed: h.fixed, note: h.note,
+      origin: h.origin, createdAt: ''
+    };
+  }
+  function fromMix(m) {
+    const main = num(m.main), solv = num(m.solv), hard = num(m.hard), total = num(m.total);
+    const drums = splitDrums(m.drums), esd = /^靜電/.test(m.color);
+    return {
+      src: '新', id: m.id, date: normDate(m.date), period: normDate(m.date).slice(0, 7), time: m.time, temp: num(m.temp), vendor: m.vendor, lot: m.lot,
+      part: m.part, partOrig: '', type: m.type, drums, total, drumText: drumText(drums, total ? m.total : ''),
+      main, solv, hard, adj: num(m.adj), hb: num(m.hb), lb: num(m.lb), solvRatio: ratio(solv, main), hardRatio: ratio(hard, main),
+      visc: num(m.visc), imp: num(m.imp), models: m.models, modelList: splitModels(m.models), color: m.color.replace(/^靜電/, ''), esd: esd ? 'Y' : 'N',
+      spray: '', gun1: m.gun1, gun2: m.gun2, opId: m.opId, opName: m.opName, solventType: m.solventType, solvPart: m.solvPart, hardPart: m.hardPart, adjNote: m.adjNote,
+      abnItems: m.abnItems, abnReason: m.abnReason, abn: !!m.abnItems, status: '正常', statusReason: '', fixed: '', note: '', origin: '平板', createdAt: m.createdAt
+    };
+  }
+  function buildAll(hist, mix) {
+    const rows = hist.map(fromHist).concat(mix.map(fromMix));
+    rows.forEach((r, i) => { r.seq = i; r.pkey = normPart(r.part); r.okey = normPart(r.partOrig); });
+    // 新到舊；沒有日期的排在最後（依原始順序）
+    rows.sort((a, b) => (b.date ? 1 : 0) - (a.date ? 1 : 0) || (b.date + b.time).localeCompare(a.date + a.time) || a.seq - b.seq);
+    return rows;
+  }
+
+  /* ---------- 讀取 ---------- */
+  async function loadAll(opts) {
+    if (loading) return;
+    opts = opts || {};
+    if (!key) { openLogin(); return; }
+    loading = true; setBusy(true); hideTop();
+    const say = t => { $('loadBar').innerHTML = t; };
+    try {
+      say('讀取錯字對照…');
+      const typoT = await fetchAll('typo');
+      // 「歷史疑似錯字件號」A 欄＝紀錄上的件號，D 欄＝確認後的正確件號（有填才套用）
+      TYPO = {};
+      typoT.rows.forEach(r => { const a = str(r[0]), d = str(r[3]); if (a && d) TYPO[a.toUpperCase()] = d; });
+
+      let hc = opts.forceHist ? null : await DB.get('hist');
+      if (!hc || !hc.rows) {
+        const t = await fetchAll('hist', (n, total) => say(`下載歷史資料 <b>${n.toLocaleString()} / ${total.toLocaleString()}</b> 筆…（只需第一次）`));
+        hc = { at: Date.now(), header: t.header, rows: t.rows };
+        await DB.set('hist', hc);
+      }
+      say('讀取新資料…');
+      const mixT = await fetchAll('mix', (n, total) => say(`讀取新資料 <b>${n} / ${total}</b> 筆…`));
+      const drumT = await fetchAll('drum');
+      const stockT = await fetchAll('stock');
+
+      const hist = toObjects(hc, HIST_COLS), mix = toObjects(mixT, MIX_COLS);
+      ALL = buildAll(hist, mix);
+      DRUMS = toObjects(drumT, DRUM_COLS).map(d => ({ ...d, qty: num(d.qty), total: num(d.total) }));
+      STOCK = toObjects(stockT, STOCK_COLS);
+      META = { histAt: hc.at, histN: hist.length, newN: mix.length, newAt: Date.now(), typoN: Object.keys(TYPO).length };
+      say(`歷史資料 <b>${META.histN.toLocaleString()}</b> 筆（${fmtTime(META.histAt)} 下載，存在這台電腦）・新資料 <b>${META.newN.toLocaleString()}</b> 筆（${fmtTime(META.newAt)} 更新）` +
+        (META.typoN ? `・已套用錯字對照 <b>${META.typoN}</b> 個件號` : ''));
+      fillOptions();
+      apply();
+    } catch (err) {
+      if (err.auth) { key = ''; lsSet(LS_KEY, null); openLogin(err.message); }
+      else showTop('err', '讀取失敗：' + err.message + '（畫面保留上次的資料）');
+      say('');
+    } finally { loading = false; setBusy(false); }
+  }
+  function setBusy(b) { ['reloadBtn', 'histBtn'].forEach(id => { $(id).disabled = b; }); }
+
+  /* ---------- 密碼 ---------- */
+  function openLogin(err) {
+    $('loginModal').classList.remove('hidden');
+    $('loginErr').classList.toggle('hidden', !err); $('loginErr').textContent = err || '';
+    $('loginKey').value = ''; setTimeout(() => $('loginKey').focus(), 0);
+  }
+  $('loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const k = $('loginKey').value.trim(); if (!k) return;
+    $('loginOk').disabled = true;
+    try {
+      key = k; await query('typo', 0);       // 先驗證密碼
+      lsSet(LS_KEY, k); $('loginModal').classList.add('hidden');
+      loadAll();
+    } catch (err) {
+      key = '';
+      $('loginErr').textContent = err.auth ? err.message : '無法驗證：' + err.message; $('loginErr').classList.remove('hidden');
+    } finally { $('loginOk').disabled = false; }
+  });
+  $('keyBtn').addEventListener('click', () => { key = ''; lsSet(LS_KEY, null); openLogin(); });
+  $('reloadBtn').addEventListener('click', () => loadAll());
+  $('histBtn').addEventListener('click', () => {
+    if (confirm('重新下載全部歷史資料？（約 1 萬筆，需要十幾秒）')) loadAll({ forceHist: true });
+  });
+
+  /* ---------- 篩選 ---------- */
+  function setOptions(sel, values, allText) {
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">${allText}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+    sel.value = values.indexOf(cur) >= 0 ? cur : '';
+  }
+  const ordered = (set, order) => order.filter(v => set.has(v)).concat([...set].filter(v => order.indexOf(v) < 0).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
+  function countBy(rows, f) { const m = new Map(); rows.forEach(r => [].concat(f(r)).forEach(k => { if (k) m.set(k, (m.get(k) || 0) + 1); })); return m; }
+  const byCount = m => [...m.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).map(e => e[0]);
+  function fillOptions() {
+    setOptions($('fVendor'), ordered(new Set(ALL.map(r => r.vendor).filter(Boolean)), VENDOR_ORDER), '全部');
+    const types = new Set(ALL.map(r => r.type || NO_TYPE));
+    setOptions($('fType'), ordered(types, TYPE_ORDER.concat([NO_TYPE])), '全部');
+    setOptions($('fModel'), byCount(countBy(ALL, r => r.modelList)), '全部');
+    setOptions($('fColor'), byCount(countBy(ALL, r => r.color)), '全部');
+    setOptions($('fOp'), byCount(countBy(ALL, r => r.opId ? r.opId + ' ' + r.opName : '')), '全部');
+    const parts = countBy(ALL, r => r.part);
+    $('partList').innerHTML = byCount(parts).slice(0, 400).map(p => `<option value="${esc(p)}">${parts.get(p)} 筆</option>`).join('');
+  }
+
+  function getFilter() {
+    return {
+      from: $('fFrom').value, to: $('fTo').value, src: $('fSrc').value, vendor: $('fVendor').value, type: $('fType').value,
+      part: $('fPart').value.trim(), lot: $('fLot').value.trim().toUpperCase(), model: $('fModel').value, color: $('fColor').value, op: $('fOp').value,
+      abn: $('fAbn').checked, undated: $('fUndated').checked, need: $('fNeed').checked
+    };
+  }
+  // 件號智慧搜尋：不分大小寫、忽略「-」與空白，可輸入任一段；多個關鍵字為「或」。錯字對照前的原始件號也找得到
+  function partMatcher(q) {
+    const terms = q.split(/[\s,，、]+/).map(normPart).filter(Boolean);
+    if (!terms.length) return null;
+    return r => terms.some(t => r.pkey.indexOf(t) >= 0 || (r.okey && r.okey.indexOf(t) >= 0));
+  }
+  // 篩選：回傳 {list: 明細（含需確認）, stat: 統計用, undatedOut: 因日期區間排除的未填日期筆數, needN}
+  function filterRows(f, skip) {
+    skip = skip || {};
+    const pm = skip.part ? null : partMatcher(f.part);
+    const ranged = !!(f.from || f.to);
+    let undatedOut = 0;
+    const list = ALL.filter(r => {
+      if (f.src && r.src !== f.src) return false;
+      if (f.vendor && !skip.vendor && r.vendor !== f.vendor) return false;
+      if (f.type && !skip.type && (r.type || NO_TYPE) !== f.type) return false;
+      if (pm && !pm(r)) return false;
+      if (f.lot && !skip.lot && r.lot.toUpperCase().indexOf(f.lot) < 0) return false;
+      if (f.model && r.modelList.indexOf(f.model) < 0) return false;
+      if (f.color && r.color !== f.color) return false;
+      if (f.op && (r.opId + ' ' + r.opName) !== f.op) return false;
+      if (f.abn && !r.abn) return false;
+      if (ranged) {
+        if (!r.date) { if (!f.undated) { undatedOut++; return false; } }
+        else if ((f.from && r.date < f.from) || (f.to && r.date > f.to)) return false;
+      }
+      return true;
+    });
+    const stat = f.need ? list : list.filter(r => r.status !== '需確認');
+    return { list, stat, undatedOut, needN: list.length - list.filter(r => r.status !== '需確認').length };
+  }
+
+  /* ---------- 顯示 ---------- */
+  let applyTimer = null;
+  function applySoon() { clearTimeout(applyTimer); applyTimer = setTimeout(apply, 180); }
+  function apply() {
+    const f = getFilter();
+    const res = filterRows(f);
+    view = { f, list: res.list, stat: res.stat, page: 0 };
+    renderSummary(res, f);
+    renderPartHint(f, res);
+    renderDetail();
+    if (window.PQ_onApply) window.PQ_onApply(view);
+  }
+
+  function renderSummary(res, f) {
+    const s = res.stat;
+    $('kCount').innerHTML = s.length.toLocaleString() + (res.list.length !== s.length ? `<small>明細 ${res.list.length.toLocaleString()} 筆</small>` : '');
+    const mainSum = s.reduce((a, r) => a + (r.main || 0), 0);
+    $('kMain').innerHTML = fmtN(mainSum, 1) + '<small>KG</small>';
+    $('kRatio').textContent = fmtN(mean(s.map(r => r.solvRatio)), 3);
+    $('kVisc').innerHTML = fmtN(mean(s.map(r => r.visc)), 2) + '<small>秒</small>';
+    $('kAbn').textContent = s.filter(r => r.abn).length.toLocaleString();
+    const ranged = !!(f.from || f.to);
+    // 「另有 N 筆未填日期」：勾選後加入（勾選時顯示已加入的筆數）
+    const undN = f.undated ? res.list.filter(r => !r.date).length : res.undatedOut;
+    $('undatedBox').hidden = !ranged || (!undN && !f.undated);
+    $('undatedTxt').innerHTML = f.undated ? `已加入未填日期的 <b>${undN.toLocaleString()}</b> 筆` : `另有 <b>${undN.toLocaleString()}</b> 筆未填日期（未列入），勾選加入`;
+    $('needBox').hidden = !res.needN;
+    $('needTxt').innerHTML = f.need ? `需確認的 <b>${res.needN.toLocaleString()}</b> 筆已列入統計與圖表` : `需確認 <b>${res.needN.toLocaleString()}</b> 筆：明細有列出，未列入統計與圖表，勾選加入`;
+  }
+
+  // 件號找不到時：列出只差一個字的件號
+  function lev1(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    return Math.max(a.length, b.length) - i - j <= 1;
+  }
+  function renderPartHint(f, res) {
+    const box = $('partHint');
+    if (!f.part || res.list.length) { box.innerHTML = ''; return; }
+    const q = normPart(f.part), seen = new Set(), sug = [];
+    ALL.forEach(r => { if (!seen.has(r.pkey)) { seen.add(r.pkey); if (lev1(q, r.pkey)) sug.push(r.part); } });
+    box.innerHTML = sug.length ? `<span class="sugg">找不到「${esc(f.part)}」，是不是：${sug.slice(0, 8).map(p => `<button type="button" data-p="${esc(p)}">${esc(p)}</button>`).join('、')}</span>` : '';
+    box.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { $('fPart').value = b.dataset.p; apply(); }));
+  }
+
+  const n3 = v => v == null ? '' : v.toFixed(3);
+  const nAny = v => v == null ? '' : String(+v.toFixed(3));
+  function renderDetail() {
+    const list = view.list, pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    view.page = Math.min(view.page, pages - 1);
+    const rows = list.slice(view.page * PAGE_SIZE, (view.page + 1) * PAGE_SIZE);
+    $('detailTitle').textContent = `明細 ${list.length.toLocaleString()} 筆（需確認的列標色，未列入統計）`;
+    if (!list.length) { $('detailBox').innerHTML = '<div class="empty">' + (ALL.length ? '沒有符合條件的資料' : '尚無資料') + '</div>'; return; }
+    const body = rows.map(r => {
+      const flag = r.status === '需確認' ? '需確認：' + esc(r.statusReason || '（未註明）') : r.abn ? '⚠ ' + esc(r.abnItems) + (r.abnReason ? '・' + esc(r.abnReason) : '') : '';
+      return `<tr class="${r.status === '需確認' ? 'need' : r.abn ? 'abn' : ''}">` +
+        `<td><span class="src ${r.src === '新' ? 'n' : 'o'}">${r.src}</span></td>` +
+        `<td>${r.date ? esc(r.date) : `<span class="nodate">${esc(r.period || '未填日期')}</span>`}</td><td>${esc(r.time)}</td>` +
+        `<td>${esc(r.vendor)}</td><td>${esc(r.type)}</td>` +
+        `<td>${esc(r.part)}${r.partOrig ? `<span class="orig">原 ${esc(r.partOrig)}</span>` : ''}</td><td>${esc(r.lot)}</td><td>${esc(r.drumText)}</td>` +
+        `<td class="num">${nAny(r.main)}</td><td class="num">${nAny(r.solv)}</td><td class="num">${nAny(r.hard)}</td><td class="num">${n3(r.solvRatio)}</td>` +
+        `<td class="num">${r.visc == null ? '' : r.visc.toFixed(2)}</td><td class="num">${cell(r.temp)}</td><td class="num">${cell(r.imp)}</td>` +
+        `<td>${esc(r.models)}</td><td>${esc(r.color)}</td><td>${r.esd === 'Y' ? '靜電' : ''}</td>` +
+        `<td>${esc(r.opId ? r.opId + ' ' + r.opName : '')}</td><td class="flag">${flag}</td></tr>`;
+    }).join('');
+    $('detailBox').innerHTML = `<div class="tbl-wrap"><table class="result"><thead><tr><th>來源</th><th>日期</th><th>時間</th><th>廠商</th><th>種類</th><th>件號</th><th>批號</th><th>桶號</th>` +
+      `<th class="num">主劑</th><th class="num">溶劑</th><th class="num">硬化劑</th><th class="num">溶劑比例</th><th class="num">粘度</th><th class="num">溫度</th><th class="num">阻抗</th>` +
+      `<th>車型</th><th>顏色</th><th>靜電</th><th>操作人員</th><th>異常／需確認</th></tr></thead><tbody>${body}</tbody></table></div>` +
+      `<div class="pager"><span>第 ${view.page + 1} / ${pages} 頁（每頁 ${PAGE_SIZE} 筆）</span>` +
+      `<button type="button" class="btn sm" data-pg="-1" ${view.page ? '' : 'disabled'}>上一頁</button><button type="button" class="btn sm" data-pg="1" ${view.page < pages - 1 ? '' : 'disabled'}>下一頁</button></div>`;
+    $('detailBox').querySelectorAll('[data-pg]').forEach(b => b.addEventListener('click', () => { view.page += +b.dataset.pg; renderDetail(); }));
+  }
+
+  ['fFrom', 'fTo', 'fSrc', 'fVendor', 'fType', 'fModel', 'fColor', 'fOp', 'fAbn', 'fUndated', 'fNeed'].forEach(id => $(id).addEventListener('change', apply));
+  ['fPart', 'fLot'].forEach(id => $(id).addEventListener('input', applySoon));
+  document.querySelectorAll('[data-range]').forEach(b => b.addEventListener('click', () => {
+    const now = new Date(), r = b.dataset.range;
+    $('fFrom').value = r === 'all' ? '' : ymd(r === 'm1' ? new Date(now.getFullYear(), now.getMonth(), 1) : r === 'm3' ? new Date(now.getFullYear(), now.getMonth() - 2, 1) : new Date(now.getFullYear(), 0, 1));
+    $('fTo').value = r === 'all' ? '' : ymd(now);
+    apply();
+  }));
+  $('clearBtn').addEventListener('click', () => {
+    ['fFrom', 'fTo', 'fSrc', 'fVendor', 'fType', 'fPart', 'fLot', 'fModel', 'fColor', 'fOp'].forEach(id => { $(id).value = ''; });
+    ['fAbn', 'fUndated', 'fNeed'].forEach(id => { $(id).checked = false; });
+    apply();
+  });
+
+  // 給比較分析與匯出使用
+  window.PQ = { get all() { return ALL; }, get drums() { return DRUMS; }, get stock() { return STOCK; }, get view() { return view; },
+    filterRows, getFilter, mean, sd, esc, fmtN, str, num, toast, showTop, VENDOR_ORDER, TYPE_ORDER, NO_TYPE };
+
+  loadAll();
+})();
+</script>
+</body>
+</html>
