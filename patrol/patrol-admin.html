@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>巡檢站點設定</title>
+<meta name="theme-color" content="#0f5c8c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="巡檢設定">
+<link rel="stylesheet" href="patrol-common.css">
+<style>
+.wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:16px;max-width:1400px;margin:0 auto}
+/* 平板橫放：左 1/3 清單、右 2/3 編輯區；直放與手機上下排 */
+@media (orientation:landscape) and (min-width:900px){
+  .wrap{grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start}
+  .side{position:sticky;top:calc(var(--topH,70px) + 16px);max-height:calc(100vh - var(--topH,70px) - 32px);overflow:auto}
+}
+.sec{font-size:17px;color:var(--ink2);font-weight:600;margin:18px 0 8px;border-top:1px dashed var(--line);padding-top:12px;
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sec:first-child{border-top:0;margin-top:0;padding-top:0}
+.sec .grow{flex:1 1 auto}
+.routes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.routes .chip{font-size:17px;min-height:48px;padding:4px 14px;line-height:1.2}
+.routes .chip small{display:block;font-size:14px;font-weight:400}
+.routes .chip.off{border-style:dashed;opacity:.75}
+.rtools{display:flex;gap:8px;flex-wrap:wrap}
+.st-row{display:flex;align-items:stretch;gap:6px;border-bottom:1px solid var(--line);padding:6px 0}
+.st-row .open{flex:1 1 auto;min-width:0;min-height:56px;border:1.5px solid transparent;border-radius:10px;background:none;text-align:left;
+  padding:6px 10px;cursor:pointer;display:flex;gap:10px;align-items:center}
+.st-row .open[aria-current="true"]{border-color:var(--accent);background:var(--bg)}
+.st-row .seq{font-weight:700;color:var(--ink2);min-width:28px;font-variant-numeric:tabular-nums}
+.st-row .nm{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:600}
+.st-row .nm small{display:block;font-weight:400;color:var(--ink2);font-size:15px}
+.st-row.off .nm{color:var(--ink2);font-weight:400}
+.st-row .mv{min-width:44px;padding:0;font-size:18px}
+.tag{display:inline-block;font-size:14px;padding:1px 8px;border-radius:999px;margin:2px 4px 0 0;white-space:nowrap;font-weight:600}
+.tag.pend{background:var(--warn-bg);color:var(--warn)}
+.tag.nop{background:var(--bg);color:var(--warn);border:1px solid var(--warn)}
+.tag.off{background:var(--bg);color:var(--ink2);border:1px solid var(--line)}
+.tag.notab{background:var(--bg);color:var(--sug);border:1px solid var(--sug)}
+.listbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+/* 編輯區 */
+.ed-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ed-head h2{flex:1 1 auto;margin:0;font-size:20px;color:var(--ink)}
+.photo-btns{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.photo-wrap{text-align:center;background:var(--bg);border:1.5px dashed var(--line);border-radius:12px;padding:8px;min-height:120px}
+.photo{position:relative;display:inline-block;max-width:100%;vertical-align:top;touch-action:manipulation}
+.photo img{display:block;max-width:100%;max-height:70vh;cursor:crosshair;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+.photo.placing img{outline:4px solid var(--sug);outline-offset:-4px}
+.mk{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid #fff;
+  background:var(--accent);color:#fff;font-weight:800;font-size:19px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 6px rgba(0,0,0,.45);cursor:grab;touch-action:none;user-select:none;padding:0;transition:transform .12s}
+.mk.sel{transform:scale(1.4);background:var(--warn);z-index:2}
+.mk.drag{cursor:grabbing;transition:none;z-index:3}
+.no-photo{padding:30px 10px;color:var(--ink2)}
+.items{margin-top:4px}
+.item{border:1.5px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--surface);transition:background .4s}
+.item.sel{border-color:var(--accent)}
+.item.flash{background:var(--warn-bg)}
+.ihead{display:flex;align-items:center;gap:6px;padding:4px 6px}
+.ihead .no{flex:none;width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:800;
+  display:flex;align-items:center;justify-content:center;font-size:18px}
+.ihead .no.nomk{background:var(--bg);color:var(--ink2);border:2px dashed var(--ink2)}
+.ihead .iname{flex:1 1 auto;min-width:0;min-height:48px;border:0;background:none;text-align:left;cursor:pointer;padding:4px 6px;overflow-wrap:anywhere;font-weight:600}
+.ihead .iname small{display:block;font-weight:400;color:var(--ink2);font-size:15px}
+.ihead .iname .ph{color:var(--warn)}
+.ihead .mv{min-width:44px;padding:0;font-size:18px}
+.ibody{padding:4px 12px 12px;border-top:1px solid var(--line)}
+.ibody .grid{margin-top:8px}
+.types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.types .chip{min-width:0;padding:0 6px;font-size:18px}
+@media (max-width:420px){.types{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.normals{display:flex;flex-wrap:wrap;gap:0 18px}
+.irow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.off-list .item{opacity:.8}
+details.offd summary{cursor:pointer;color:var(--ink2);min-height:44px;display:flex;align-items:center}
+.actions{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
+.actions .primary{flex:1 1 220px;min-height:64px;font-size:22px}
+.foot{display:flex;flex-wrap:wrap;justify-content:center;gap:0 6px;padding:4px 16px 24px;font-size:16px;color:var(--ink2)}
+.placebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--bg);border:1.5px solid var(--sug);color:var(--sug);
+  border-radius:12px;padding:6px 10px;margin-bottom:8px;font-weight:700}
+.placebar span{flex:1 1 200px}
+.pwbox input{margin:8px 0}
+.prlist label.chk{border-bottom:1px solid var(--line)}
+.prlist label.chk.dis{color:var(--ink2)}
+.prlist .rt{font-weight:700;color:var(--ink2);margin:12px 0 2px}
+#printArea{display:none}
+@media (max-width:599px){.top h1 .en{display:none}}
+/* 列印 QR：A4 直式，每頁 2×3 張 */
+@page{size:A4 portrait;margin:6mm}
+@media print{
+  html,body{background:#fff !important;color:#000 !important}
+  body>*:not(#printArea){display:none !important}
+  #printArea{display:block}
+  .qpage{width:198mm;height:285mm;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,1fr);
+    break-after:page;page-break-after:always;overflow:hidden}
+  .qpage:last-child{break-after:auto;page-break-after:auto}
+  .qcard{border:0.3mm dashed #999;padding:5mm 4mm 2mm;display:flex;flex-direction:column;align-items:center;text-align:center;
+    overflow:hidden;color:#000;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+  .qcard .qr{width:55mm;height:55mm;flex:none}
+  .qcard .qr svg{width:55mm;height:55mm;display:block}
+  .qcard .qid{font-size:15pt;font-weight:800;margin-top:2mm;line-height:1.15;letter-spacing:.5pt}
+  .qcard .qn{font-size:13pt;font-weight:700;line-height:1.2;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .qcard .qe,.qcard .qa{font-size:10pt;line-height:1.25;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .qcard .qw{font-size:9pt;font-weight:700;line-height:1.25;margin-top:1mm;border:0.4mm solid #000;padding:0.6mm 2mm}
+}
+</style>
+</head>
+<body>
+<div id="banner" class="banner" hidden></div>
+<div class="top" id="top">
+  <h1 class="stk">工廠巡檢 站點設定 <span class="en">Patrol station setup</span></h1>
+  <span class="pill status"><span class="sp" id="netPill"></span>｜<span class="sp" id="syncPill"></span></span>
+  <button class="btn small" id="btnSync"></button>
+</div>
+
+<div class="wrap">
+  <section class="panel side" aria-label="站點清單">
+    <div class="sec">路線</div>
+    <div class="routes" id="routes"></div>
+    <div class="rtools">
+      <button class="btn small" id="btnRouteNew">＋新增路線</button>
+      <button class="btn small" id="btnRouteEdit">編輯這條路線</button>
+    </div>
+    <div class="sec"><span class="grow">站點</span><span id="sortNote" class="hint"></span></div>
+    <div id="stList"></div>
+    <div class="listbtns">
+      <button class="btn" id="btnNew">＋新增站點</button>
+      <button class="btn" id="btnPrint">列印 QR</button>
+    </div>
+  </section>
+
+  <section class="panel" id="editor" aria-label="編輯站點"></section>
+</div>
+<footer class="foot"><span id="dataPill"></span></footer>
+<input type="file" accept="image/*" capture="environment" id="inCam" hidden>
+<input type="file" accept="image/*" id="inPick" hidden>
+<div id="printArea"></div>
+
+<script src="patrol-config.js"></script>
+<script src="patrol-common.js"></script>
+<script src="../js/vendor/qrcode.js"></script>
+<script>
+/* ============================================================
+ * 站點設定（管理員用）
+ * 現場沒有網路：編輯、拍照、標號碼都先存平板（drafts），回到有網路的地方再上傳
+ *   cfg     ＝上次下載的 action=config&all=1（kv 'configAll'），離線用這份
+ *   drafts  ＝按「儲存」後還沒上傳成功的站點（key＝站點 ID；新站點＝前端產生的 UUID，同時當作 station.key）
+ *   ed      ＝目前編輯中的站點（記憶體），按儲存才寫進 drafts
+ * 重送不重複：照片的 id/date/name 第一次儲存時就固定；uploadPhoto 成功立刻把 fileId 存回草稿；
+ *             站點與新項目用 key 讓伺服器認出同一筆
+ * ============================================================ */
+const TYPES = ['OK/NG', '數值', '選單', '拍照'];
+const FREQS = ['每日', '每班', '每週', '每月'];
+const PW_KEY = 'patrolAdminPw';
+
+let cfg = null;
+const drafts = new Map();
+let curRoute = '';
+let ed = null, edBase = '';
+let sel = '';            // 選取的項目 ref
+let placing = '';        // 「標到照片」：下一次點照片要標的項目 ref
+let uploading = false;
+let photoUrl = '', photoToken = 0;
+let photoHint = '';
+
+const num = v => { const t = String(v ?? '').trim().replace(',', '.'); if(t === '') return null; const n = Number(t); return isFinite(n) ? n : NaN; };
+const clamp = v => Math.min(100, Math.max(0, v));
+const r1 = v => Math.round(v * 10) / 10;
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* ---------- 資料 ---------- */
+const routeOf = id => cfg && cfg.routes.find(r => r.id === id);
+const draftFor = sid => [...drafts.values()].find(d => d.station.id === sid);
+function itemsOfCfg(sid){
+  return cfg.items.filter(i => i.stationId === sid).sort((a, b) => (b.on - a.on) || (a.no - b.no));
+}
+// 清單上的一站：伺服器資料，有草稿就用草稿的內容
+function rowOf(s, d){
+  const st = d ? d.station : s;
+  const items = d ? d.items.filter(x => x.on) : cfg.items.filter(i => i.stationId === s.id && i.on);
+  return { ref: d ? d.key : s.id, id: st.id || '', seq: s ? s.seq : 9999, name: st.name, area: st.area, routeId: st.routeId,
+    on: st.on !== false, tabletOk: st.tabletOk !== false, count: items.length,
+    hasPhoto: !!(st.photo || (d && d.newPhoto)), pending: !!d };
+}
+function routeRows(routeId){
+  const rows = cfg.stations.map(s => rowOf(s, draftFor(s.id)))
+    .concat([...drafts.values()].filter(d => !d.station.id).map(d => rowOf(null, d)))
+    .filter(r => (r.routeId || '') === routeId);
+  const by = (a, b) => (a.seq - b.seq) || String(a.id).localeCompare(String(b.id));
+  return rows.filter(r => r.on).sort(by).concat(rows.filter(r => !r.on).sort(by));   // 停用的放最後
+}
+
+async function refreshConfig(){
+  const j = await apiGet({ action: 'config', all: '1' });
+  cfg = { at: Date.now(), serverTime: j.serverTime, routes: j.routes || [], stations: j.stations || [], items: j.items || [] };
+  await Store.set('configAll', cfg);
+  if(!cfg.routes.some(r => r.id === curRoute)) curRoute = cfg.routes.length ? cfg.routes[0].id : '';
+  drawAll();
+  prefetchPhotos();
+}
+// 有網路時把站點照片先存到平板，離線也能看照片標號碼
+let prefetching = false;
+async function prefetchPhotos(){
+  if(prefetching || !cfg) return;
+  prefetching = true;
+  try{
+    for(const s of cfg.stations){
+      if(!isOnline()) break;
+      if(s.photo) await getStationPhoto(s.photo);
+    }
+  }finally{ prefetching = false; }
+  if(ed && !ed.newPhoto && ed.station.photo && !photoUrl) loadPhoto();
+}
+
+/* ---------- 頂列 ---------- */
+function drawTop(){
+  const on = isOnline(), p = $('netPill');
+  p.className = 'sp ' + (on ? 'online' : 'offline'); p.textContent = on ? '● 線上' : '○ 離線';
+  const n = drafts.size, sp = $('syncPill');
+  sp.className = 'sp ' + (uploading || n ? 'pending' : 'clear');
+  sp.textContent = uploading ? '上傳中…' : n ? `待上傳 ${n} 站` : '全部已上傳';
+  $('btnSync').textContent = n ? `上傳（${n}）` : '更新資料';
+  $('btnSync').disabled = uploading;
+  const b = $('banner');
+  b.hidden = !!cfg;
+  b.textContent = '還沒有站點資料：請先在有網路的地方開啟一次這個頁面，之後離線也能編輯。';
+  $('dataPill').textContent = cfg ? `站點資料更新於 ${fmtTime(cfg.at)}` : '尚未下載站點資料';
+  document.documentElement.style.setProperty('--topH', $('top').getBoundingClientRect().height + 'px');
+}
+window.addEventListener('online', () => { drawAll(); if(!cfg) refreshConfig().catch(() => {}); if(drafts.size && sessionStorage.getItem(PW_KEY)) uploadAll(); else prefetchPhotos(); });
+window.addEventListener('offline', drawAll);
+window.addEventListener('resize', drawTop);
+
+/* ---------- 左側：路線與站點清單 ---------- */
+function drawRoutes(){
+  const box = $('routes');
+  $('btnRouteNew').disabled = !cfg || !isOnline();
+  $('btnRouteEdit').disabled = !routeOf(curRoute) || !isOnline();
+  if(!cfg){ box.innerHTML = ''; return; }
+  box.innerHTML = cfg.routes.map(r => `<button class="chip${r.on ? '' : ' off'}" data-r="${esc(r.id)}" aria-pressed="${r.id === curRoute}">
+    ${esc(r.name || r.id)}${r.on ? '' : '（停用）'}<small>${esc(r.freq || '')}${r.deadline ? '・' + esc(r.deadline) + ' 前' : ''}</small></button>`).join('')
+    || '<div class="hint">還沒有路線，請先新增</div>';
+  box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { curRoute = b.dataset.r; Store.set('adminRoute', curRoute); drawList(); drawRoutes(); });
+}
+function drawList(){
+  const box = $('stList');
+  $('btnNew').disabled = $('btnPrint').disabled = !cfg;
+  if(!cfg){ box.innerHTML = '<div class="empty-note">尚未下載站點資料</div>'; return; }
+  const rows = routeRows(curRoute);
+  const canSort = isOnline() && !uploading;
+  $('sortNote').textContent = canSort ? '' : '排序要連上網路';
+  if(!rows.length){ box.innerHTML = '<div class="empty-note">這條路線還沒有站點</div>'; return; }
+  const act = rows.filter(r => r.on && r.id);
+  box.innerHTML = rows.map(r => {
+    const ai = act.findIndex(x => x.id === r.id && r.on);
+    const cur = ed && (ed.key === r.ref || (r.id && ed.station.id === r.id));
+    return `<div class="st-row${r.on ? '' : ' off'}">
+      <button class="open" data-open="${esc(r.ref)}" aria-current="${!!cur}"><span class="seq">${r.on && ai >= 0 ? ai + 1 : '–'}</span>
+        <span class="nm">${esc(r.name || '（未命名）')}<small>${r.id ? esc(r.id) + '・' : ''}${esc(r.area || '')}${r.area ? '・' : ''}項目 ${r.count}</small>
+        ${r.pending ? '<span class="tag pend">待上傳</span>' : ''}${r.hasPhoto ? '' : '<span class="tag nop">無照片</span>'}${r.on ? '' : '<span class="tag off">停用</span>'}${r.tabletOk ? '' : '<span class="tag notab">平板不帶入</span>'}</span></button>
+      ${r.on && ai >= 0 ? `<button class="btn small mv" data-up="${esc(r.id)}" aria-label="往上" ${canSort && ai > 0 ? '' : 'disabled'}>↑</button>
+      <button class="btn small mv" data-dn="${esc(r.id)}" aria-label="往下" ${canSort && ai < act.length - 1 ? '' : 'disabled'}>↓</button>` : ''}
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openStation(b.dataset.open));
+  box.querySelectorAll('[data-up]').forEach(b => b.onclick = () => moveStation(b.dataset.up, -1));
+  box.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => moveStation(b.dataset.dn, 1));
+}
+function drawAll(){ drawTop(); drawRoutes(); drawList(); }
+
+async function moveStation(id, dir){
+  if(!isOnline()){ toast('排序要連上網路'); return; }
+  const rows = routeRows(curRoute).filter(r => r.id);
+  const act = rows.filter(r => r.on), rest = rows.filter(r => !r.on);
+  const i = act.findIndex(r => r.id === id), j = i + dir;
+  if(i < 0 || j < 0 || j >= act.length) return;
+  [act[i], act[j]] = [act[j], act[i]];
+  const ids = act.concat(rest).map(r => r.id);
+  try{
+    await withPw(pw => postJSON({ action: 'sortStations', pw, ids }));
+  }catch(e){ if(e.message !== 'cancel') toast('排序失敗：' + e.message); return; }
+  ids.forEach((sid, n) => { const s = cfg.stations.find(x => x.id === sid); if(s) s.seq = n + 1; });
+  await Store.set('configAll', cfg);
+  drawList();
+}
+
+/* ---------- 管理密碼：第一次上傳才問，存 sessionStorage；伺服器回 auth:true 就清掉重問 ---------- */
+function askPw(msg = ''){
+  return new Promise(resolve => {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="sheet pwbox" role="dialog" aria-label="管理密碼"><header><h3>管理密碼</h3><button class="btn small" data-x>取消</button></header>
+      <div class="list"><p class="note">上傳站點設定需要管理密碼（與看板相同）。這個分頁關閉前不會再問。</p>
+      <input class="fld" type="password" autocomplete="current-password" data-pw>
+      <div class="up-status bad" data-st>${esc(msg)}</div>
+      <button class="btn primary" data-ok style="width:100%">確定</button></div></div>`;
+    document.body.appendChild(ov);
+    const inp = ov.querySelector('[data-pw]'), st = ov.querySelector('[data-st]'), ok = ov.querySelector('[data-ok]');
+    const close = v => { ov.remove(); resolve(v); };
+    ov.querySelector('[data-x]').onclick = () => close(null);
+    const go = async () => {
+      const pw = inp.value.trim(); if(!pw) { inp.focus(); return; }
+      ok.disabled = true; st.className = 'up-status'; st.textContent = '驗證中…';
+      try{ await postJSON({ action: 'login', pw }); sessionStorage.setItem(PW_KEY, pw); close(pw); }
+      catch(e){ st.className = 'up-status bad'; st.textContent = e.auth ? '密碼錯誤，請再輸入一次' : '無法驗證：' + e.message; ok.disabled = false; inp.select(); }
+    };
+    ok.onclick = go; inp.onkeydown = e => { if(e.key === 'Enter') go(); };
+    setTimeout(() => inp.focus(), 50);
+  });
+}
+// 帶密碼呼叫；密碼錯誤（auth:true）清掉重問一次再送
+async function withPw(fn){
+  for(let tries = 0; ; tries++){
+    let pw = sessionStorage.getItem(PW_KEY);
+    if(!pw) pw = await askPw(tries ? '密碼已失效，請重新輸入' : '');
+    if(!pw){ const e = new Error('cancel'); throw e; }
+    try{ return await fn(pw); }
+    catch(e){
+      if(!e.auth || tries >= 2) throw e;
+      sessionStorage.removeItem(PW_KEY);
+    }
+  }
+}
+
+/* ---------- 上傳 ---------- */
+function payloadItem(x){
+  const isNum = x.type === '數值', isSel = x.type === '選單';
+  const o = { key: x.key || '', name: x.name.trim(), en: x.en.trim(), std: x.std.trim(), stdEn: x.stdEn.trim(), type: x.type,
+    options: isSel ? x.options : [], normal: isSel ? x.normal.filter(n => x.options.includes(n)) : [],
+    lo: isNum ? num(x.lo) : null, hi: isNum ? num(x.hi) : null, unit: isNum ? x.unit.trim() : '',
+    x: x.x == null ? null : x.x, y: x.y == null ? null : x.y };
+  if(x.id) o.id = x.id;
+  return o;
+}
+async function uploadDraft(d, pw){
+  // 1. 新照片：拿到 fileId 立刻存回草稿，Blob 直接放進 stationPhotos（不用再下載）
+  if(d.newPhoto && !d.newPhoto.fileId){
+    const p = d.newPhoto;
+    const j = await postJSON({ action: 'uploadPhoto', id: p.id, kind: 'station', date: p.date, name: p.name, data: await blobToBase64(p.blob), pw });
+    if(j.id !== p.id || !j.fileId) throw new Error('伺服器未確認收到照片');
+    p.fileId = j.fileId;
+    await Store.put('drafts', d);
+    await Store.put('stationPhotos', { fileId: j.fileId, blob: p.blob, at: Date.now() });
+    if(ed && ed.key === d.key && ed.newPhoto && ed.newPhoto.id === p.id) ed.newPhoto.fileId = j.fileId;
+  }
+  // 2. 站點與項目（items＝全部啟用中的項目，依順序編號；known＝開始編輯時看得到的項目 ID）
+  const { photo, ...station } = d.station;
+  if(d.newPhoto) station.photo = d.newPhoto.fileId;     // 不帶 photo＝照片不變
+  if(!station.id) delete station.id;
+  const body = { action: 'saveStation', pw, station, items: d.items.filter(x => x.on).map(payloadItem), known: d.known };
+  const j = await postJSON(body);
+  if(!j.station || !j.station.id) throw new Error('伺服器未確認收到站點');
+  // 3. 用回傳的 station、items 更新 configAll，刪掉草稿
+  const sid = j.station.id;
+  cfg.stations = cfg.stations.filter(s => s.id !== sid).concat([j.station]);
+  cfg.items = cfg.items.filter(i => i.stationId !== sid).concat(j.items || []);
+  await Store.set('configAll', cfg);
+  await Store.del('drafts', d.key); drafts.delete(d.key);
+  if(ed && ed.key === d.key) afterUploaded(d, j);
+}
+// 編輯中的站點剛上傳完：沒改過就重新開啟；上傳期間又改了，就把新給的 ID 補進去，改的內容保留
+function afterUploaded(d, j){
+  if(!isDirty()){ openStation(j.station.id, true); return; }
+  const sid = j.station.id;
+  ed.key = sid; ed.station.id = sid;
+  ed.items.forEach(x => { if(!x.id){ const hit = (j.items || []).find(i => i.key && i.key === x.key); if(hit) x.id = hit.id; } });
+  ed.known = (j.items || []).map(i => i.id);
+  if(ed.newPhoto && d.newPhoto && ed.newPhoto.id === d.newPhoto.id){ ed.station.photo = d.newPhoto.fileId; ed.newPhoto = null; }
+  drawEditorHead();
+}
+async function uploadAll(){
+  if(uploading) return;
+  if(!isOnline()){ toast('目前離線，修改都存在平板上，連上網路再上傳'); return; }
+  if(!drafts.size){
+    try{ await refreshConfig(); toast('站點資料已更新'); }catch(e){ toast('更新失敗：' + e.message); }
+    return;
+  }
+  const list = [...drafts.values()].sort((a, b) => String(a.savedAt).localeCompare(String(b.savedAt)));
+  uploading = true; drawAll(); drawEditorHead();
+  let ok = 0, fail = 0, cancelled = false;
+  const errs = [];
+  try{
+    for(const d of list){
+      if(!drafts.has(d.key)) continue;
+      try{ await withPw(pw => uploadDraft(d, pw)); ok++; }
+      catch(e){
+        if(e.message === 'cancel'){ cancelled = true; break; }
+        fail++; errs.push(`${d.station.name || '（未命名）'}：${e.message}`);
+        if(e.network) break;                      // 連線中斷：剩下的維持待上傳
+      }
+    }
+  }finally{ uploading = false; drawAll(); drawEditorHead(); }
+  if(cancelled && !ok) return;
+  toast(fail ? `上傳 ${ok} 站成功、${fail} 站失敗（${errs[0]}）` : `已上傳 ${ok} 站`);
+  if(!fail && isOnline()) refreshConfig().catch(() => {});
+}
+$('btnSync').onclick = uploadAll;
+
+/* ---------- 路線 ---------- */
+$('btnRouteNew').onclick = () => editRoute(null);
+$('btnRouteEdit').onclick = () => editRoute(routeOf(curRoute));
+function editRoute(r){
+  const v = r ? { ...r } : { name: '', en: '', freq: FREQS[0], deadline: '', on: true };
+  const ov = document.createElement('div'); ov.className = 'ov';
+  ov.innerHTML = `<div class="sheet" role="dialog" aria-label="路線"><header><h3>${r ? '編輯路線 ' + esc(r.id) : '新增路線'}</h3><button class="btn small" data-x>取消</button></header>
+    <div class="list">
+      <label class="f">路線名稱 <span class="req">*</span></label><input class="fld" data-k="name" value="${esc(v.name)}">
+      <label class="f" style="margin-top:10px">英文名稱</label><input class="fld" data-k="en" value="${esc(v.en)}">
+      <label class="f" style="margin-top:10px">頻率</label><div class="chips" data-freq>${FREQS.map(f => `<button class="chip" data-v="${f}" aria-pressed="${v.freq === f}">${f}</button>`).join('')}</div>
+      <label class="f" style="margin-top:10px">截止時間</label><input class="fld" type="time" data-k="deadline" value="${esc(v.deadline)}">
+      <label class="chk"><input type="checkbox" data-on ${v.on === false ? 'checked' : ''}>停用這條路線（底下的站點巡檢頁都不會出現）</label>
+      <p class="note">路線要連上網路才能儲存。</p>
+      <div class="up-status bad" data-st></div>
+      <button class="btn primary" data-ok style="width:100%">儲存路線</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const st = ov.querySelector('[data-st]'), ok = ov.querySelector('[data-ok]');
+  ov.querySelector('[data-x]').onclick = () => ov.remove();
+  ov.querySelectorAll('[data-freq] .chip').forEach(b => b.onclick = () => {
+    v.freq = b.dataset.v; ov.querySelectorAll('[data-freq] .chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v.freq)); });
+  ok.onclick = async () => {
+    ov.querySelectorAll('[data-k]').forEach(i => v[i.dataset.k] = i.value.trim());
+    v.on = !ov.querySelector('[data-on]').checked;
+    if(!v.name){ st.textContent = '請填路線名稱'; return; }
+    if(!isOnline()){ st.textContent = '目前離線，路線要連上網路才能儲存'; return; }
+    ok.disabled = true; st.className = 'up-status'; st.textContent = '儲存中…';
+    const route = { name: v.name, en: v.en, freq: v.freq, deadline: v.deadline, on: v.on };
+    if(r) route.id = r.id;
+    try{
+      const j = await withPw(pw => postJSON({ action: 'saveRoute', pw, route }));
+      cfg.routes = r ? cfg.routes.map(x => x.id === r.id ? j.route : x) : cfg.routes.concat([j.route]);
+      curRoute = j.route.id; Store.set('adminRoute', curRoute);
+      await Store.set('configAll', cfg);
+      ov.remove(); drawAll(); if(ed) drawEditor(); toast('路線已儲存');
+    }catch(e){ st.className = 'up-status bad'; st.textContent = e.message === 'cancel' ? '' : '儲存失敗：' + e.message; ok.disabled = false; }
+  };
+}
+
+/* ---------- 編輯站點 ---------- */
+function snap(){ return ed ? JSON.stringify({ s: ed.station, i: ed.items, p: ed.newPhoto && ed.newPhoto.id }) : ''; }
+const isDirty = () => !!ed && snap() !== edBase;
+function confirmLeave(){ return !isDirty() || confirm('這一站有未儲存的修改，要放棄嗎？\n（按「取消」留在這裡，可以先按「儲存」）'); }
+window.addEventListener('beforeunload', e => { if(isDirty()){ e.preventDefault(); e.returnValue = ''; } });
+
+const newItem = (x, y, key = uid()) => ({ ref: key, id: '', key, name: '', en: '', std: '', stdEn: '', type: 'OK/NG', options: [], normal: [],
+  lo: '', hi: '', unit: '', x: x ?? null, y: y ?? null, on: true });
+function itemFromCfg(i){
+  return { ref: i.key || i.id, id: i.id, key: i.key || '', name: i.name || '', en: i.en || '', std: i.std || '', stdEn: i.stdEn || '',
+    type: TYPES.includes(i.type) ? i.type : 'OK/NG', options: i.options || [], normal: i.normal || [],
+    lo: i.lo == null ? '' : String(i.lo), hi: i.hi == null ? '' : String(i.hi), unit: i.unit || '',
+    x: i.x == null ? null : i.x, y: i.y == null ? null : i.y, on: i.on !== false };
+}
+function openStation(ref, force){
+  if(!force && !confirmLeave()) return;
+  const d = drafts.get(ref) || draftFor(ref);
+  if(d){
+    ed = { key: d.key, rev: d.rev, known: [...d.known], station: clone(d.station), items: clone(d.items),
+      newPhoto: d.newPhoto ? { ...d.newPhoto } : null };
+  }else{
+    const s = cfg.stations.find(x => x.id === ref); if(!s) return;
+    const items = itemsOfCfg(s.id);
+    ed = { key: s.id, rev: 0, known: items.map(i => i.id),
+      station: { id: s.id, key: s.key || '', routeId: s.routeId || '', area: s.area || '', name: s.name || '', en: s.en || '',
+        desc: s.desc || '', descEn: s.descEn || '', tabletOk: s.tabletOk !== false, on: s.on !== false, photo: s.photo || '' },
+      items: items.map(itemFromCfg), newPhoto: null };
+  }
+  edBase = snap(); sel = ''; placing = ''; photoHint = '';
+  drawEditor(); drawList();
+}
+function newStation(){
+  if(!cfg){ toast('請先連上網路下載站點資料'); return; }
+  if(!confirmLeave()) return;
+  const key = uid();
+  ed = { key, rev: 0, known: [], newPhoto: null, items: [],
+    station: { key, routeId: curRoute, area: '', name: '', en: '', desc: '', descEn: '', tabletOk: true, on: true, photo: '' } };
+  edBase = snap(); sel = ''; placing = ''; photoHint = '';
+  drawEditor(); drawList();
+  setTimeout(() => { const n = document.querySelector('[data-f="name"]'); if(n) n.focus(); }, 50);
+}
+$('btnNew').onclick = newStation;
+
+const actives = () => ed.items.filter(x => x.on);
+const refOf = x => x.ref || (x.ref = x.key || x.id || (x.key = uid()));
+
+function drawEditor(){
+  const box = $('editor');
+  if(!ed){
+    box.innerHTML = `<div class="empty-note">${cfg ? '從左邊選一個站點，或按「＋新增站點」。' : '尚未下載站點資料，請先連上網路開啟一次。'}</div>`;
+    return;
+  }
+  const s = ed.station;
+  const routes = cfg ? cfg.routes : [];
+  box.innerHTML = `
+    <div class="ed-head"><h2 id="edTitle"></h2><span id="edState" class="hint"></span></div>
+    <div class="sec">基本資料</div>
+    <div class="grid g2">
+      <div><label class="f" for="f_name">站點名稱 <span class="req">*</span></label><input class="fld" id="f_name" data-f="name" value="${esc(s.name)}" autocomplete="off"></div>
+      <div><label class="f" for="f_en">英文名稱</label><input class="fld" id="f_en" data-f="en" value="${esc(s.en)}" autocomplete="off"></div>
+      <div><label class="f" for="f_area">區域</label><input class="fld" id="f_area" data-f="area" value="${esc(s.area)}" autocomplete="off"></div>
+      <div><label class="f" for="f_route">所屬路線</label><select class="fld" id="f_route" data-f="routeId">
+        ${routes.map(r => `<option value="${esc(r.id)}" ${r.id === s.routeId ? 'selected' : ''}>${esc(r.name || r.id)}${r.on ? '' : '（停用）'}</option>`).join('')}
+        ${routes.some(r => r.id === s.routeId) ? '' : `<option value="${esc(s.routeId)}" selected>${s.routeId ? esc(s.routeId) : '（第一條路線）'}</option>`}</select></div>
+      <div><label class="f" for="f_desc">說明</label><textarea class="fld" id="f_desc" data-f="desc" rows="2" style="min-height:80px">${esc(s.desc)}</textarea></div>
+      <div><label class="f" for="f_descEn">英文說明</label><textarea class="fld" id="f_descEn" data-f="descEn" rows="2" style="min-height:80px">${esc(s.descEn)}</textarea></div>
+    </div>
+    <div class="grid g2" style="margin-top:12px">
+      <div><label class="f">平板可帶入</label><div class="chips" id="tabChips">
+        <button class="chip" data-tab="1" aria-pressed="${s.tabletOk}">是</button><button class="chip" data-tab="0" aria-pressed="${!s.tabletOk}">否</button></div>
+        <div class="hint warn" id="tabHint"></div></div>
+      <div><label class="chk" style="margin-top:28px"><input type="checkbox" id="f_off" ${s.on ? '' : 'checked'}>停用站點（巡檢頁不會出現，QR 也不用再印）</label></div>
+    </div>
+    <div class="sec"><span class="grow">照片</span><span class="hint" id="photoOpt"></span></div>
+    <div class="photo-btns">
+      <button class="btn small" id="btnCam">📷 拍照</button>
+      <button class="btn small" id="btnPick">從相簿選</button>
+    </div>
+    <div class="hint warn" id="photoHint"></div>
+    <div class="placebar" id="placeBar" hidden><span id="placeText"></span><button class="btn small" id="btnPlaceX">取消</button></div>
+    <div class="photo-wrap" id="photoWrap"></div>
+    <p class="note">點照片空白處＝新增一個項目並標上下一個號碼；號碼可以拖曳調整位置；點號碼會跳到那一項。</p>
+    <div class="sec"><span class="grow" id="itemsTitle">點檢項目</span><button class="btn small" id="btnAddItem">＋新增項目（不標在照片）</button></div>
+    <div class="items" id="items"></div>
+    <details class="offd" id="offBox"><summary id="offTitle"></summary><div class="off-list" id="offItems"></div></details>
+    <div class="actions">
+      <button class="btn primary" id="btnSave">儲存</button>
+      <button class="btn" id="btnRevert">放棄修改</button>
+      <button class="btn danger" id="btnDropDraft" hidden>刪除這份草稿</button>
+    </div>
+    <p class="note" id="saveNote">按「儲存」會先存在這台平板；有網路就接著自動上傳，沒網路就留著，回到有網路的地方按頂端「上傳」。</p>`;
+
+  box.querySelectorAll('[data-f]').forEach(el => {
+    el.oninput = el.onchange = () => { ed.station[el.dataset.f] = el.value; drawEditorHead(); };
+  });
+  box.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    ed.station.tabletOk = b.dataset.tab === '1';
+    box.querySelectorAll('[data-tab]').forEach(x => x.setAttribute('aria-pressed', (x.dataset.tab === '1') === ed.station.tabletOk));
+    drawTabHint(); drawEditorHead();
+  });
+  $('f_off').onchange = e => { ed.station.on = !e.target.checked; drawEditorHead(); };
+  $('btnCam').onclick = () => { $('inCam').value = ''; $('inCam').click(); };
+  $('btnPick').onclick = () => { $('inPick').value = ''; $('inPick').click(); };
+  $('btnPlaceX').onclick = () => { placing = ''; drawPlace(); };
+  $('btnAddItem').onclick = () => { const x = newItem(); insertActive(x); sel = refOf(x); drawItems(); drawMarks(); drawEditorHead(); focusItem(sel, true); };
+  $('btnSave').onclick = saveEd;
+  $('btnRevert').onclick = () => { if(!isDirty()){ toast('沒有修改'); return; } if(confirm('放棄這次的修改，回到上次儲存的內容？')) openStation(ed.key, true); };
+  $('btnDropDraft').onclick = dropDraft;
+  drawTabHint(); drawEditorHead(); drawItems(); loadPhoto(); drawPlace();
+}
+function drawTabHint(){
+  $('tabHint').textContent = ed.station.tabletOk ? '' : '平板不帶入：QR 貼在門外，看完出來再填；這站的照片會變成選填。';
+  $('photoOpt').textContent = ed.station.tabletOk ? '' : '（選填）';
+}
+function drawEditorHead(){
+  if(!ed || !$('edTitle')) return;
+  const s = ed.station, d = drafts.get(ed.key);
+  $('edTitle').textContent = (s.id ? s.id + '　' : '新站點　') + (s.name || '（未命名）');
+  const dirty = isDirty();
+  $('edState').innerHTML = dirty ? '<span class="tag pend">未儲存</span>' : d ? '<span class="tag pend">已存平板・待上傳</span>' : s.id ? '' : '';
+  $('btnDropDraft').hidden = !d;
+  $('btnSave').disabled = uploading;
+  $('btnSave').textContent = uploading ? '上傳中，請稍候…' : '儲存';
+}
+const insertActive = x => { const i = ed.items.findIndex(y => !y.on); i < 0 ? ed.items.push(x) : ed.items.splice(i, 0, x); };
+
+/* ---------- 照片與標記 ---------- */
+async function loadPhoto(){
+  const tok = ++photoToken;
+  const wrap = $('photoWrap'); if(!wrap) return;
+  let blob = null, why = '還沒有照片，按「拍照」或「從相簿選」。';
+  if(ed.newPhoto) blob = ed.newPhoto.blob;
+  else if(ed.station.photo){
+    blob = await getStationPhoto(ed.station.photo);
+    if(!blob) why = isOnline() ? '照片下載失敗，稍後再試。' : '照片還沒存到這台平板（離線中無法下載）。可以先換新照片。';
+  }
+  if(tok !== photoToken || !$('photoWrap')) return;
+  if(photoUrl){ URL.revokeObjectURL(photoUrl); photoUrl = ''; }
+  if(!blob){ wrap.innerHTML = `<div class="no-photo">${esc(why)}</div>`; return; }
+  photoUrl = URL.createObjectURL(blob);
+  wrap.innerHTML = `<div class="photo" id="photo"><img id="photoImg" alt="站點照片" draggable="false" src="${photoUrl}"><div id="marks"></div></div>`;
+  $('photoImg').onclick = onPhotoClick;
+  drawMarks(); drawPlace();
+}
+function photoPct(e){
+  const r = $('photoImg').getBoundingClientRect();
+  return { x: r1(clamp((e.clientX - r.left) / r.width * 100)), y: r1(clamp((e.clientY - r.top) / r.height * 100)) };
+}
+function onPhotoClick(e){
+  const p = photoPct(e);
+  if(placing){
+    const x = ed.items.find(i => refOf(i) === placing);
+    placing = '';
+    if(x){ x.x = p.x; x.y = p.y; sel = refOf(x); }
+    drawPlace(); drawMarks(); drawItems(); drawEditorHead();
+    return;
+  }
+  const x = newItem(p.x, p.y);
+  insertActive(x); sel = refOf(x);
+  drawMarks(); drawItems(); drawEditorHead();
+  toast(`已新增第 ${actives().indexOf(x) + 1} 項，名稱在下方填寫`);
+}
+function drawMarks(){
+  const box = $('marks'); if(!box) return;
+  box.innerHTML = '';
+  actives().forEach((x, n) => {
+    if(x.x == null || x.y == null) return;
+    const m = document.createElement('button');
+    m.className = 'mk' + (refOf(x) === sel ? ' sel' : '');
+    m.style.left = x.x + '%'; m.style.top = x.y + '%';
+    m.textContent = n + 1; m.setAttribute('aria-label', `第 ${n + 1} 項 ${x.name}`);
+    m.onclick = e => e.stopPropagation();
+    m.onpointerdown = e => dragMark(e, m, x);
+    box.appendChild(m);
+  });
+}
+function dragMark(e, m, x){
+  e.preventDefault(); e.stopPropagation();
+  try{ m.setPointerCapture(e.pointerId); }catch(err){}
+  const sx = e.clientX, sy = e.clientY; let moved = false, p = null;
+  m.onpointermove = ev => {
+    if(!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+    moved = true; m.classList.add('drag');
+    p = photoPct(ev); m.style.left = p.x + '%'; m.style.top = p.y + '%';
+  };
+  m.onpointerup = m.onpointercancel = ev => {
+    m.onpointermove = m.onpointerup = m.onpointercancel = null; m.classList.remove('drag');
+    if(moved && p && ev.type === 'pointerup'){ x.x = p.x; x.y = p.y; sel = refOf(x); drawMarks(); drawItems(); drawEditorHead(); }
+    else if(!moved){ sel = refOf(x); drawMarks(); drawItems(); focusItem(sel); }
+    else drawMarks();
+  };
+}
+function drawPlace(){
+  const bar = $('placeBar'); if(!bar) return;
+  const x = placing && ed.items.find(i => refOf(i) === placing);
+  bar.hidden = !x;
+  if(x) $('placeText').textContent = `點照片上的位置，標出第 ${actives().indexOf(x) + 1} 項「${x.name || '未命名'}」`;
+  const ph = $('photo'); if(ph) ph.classList.toggle('placing', !!x);
+  $('photoHint').textContent = photoHint;
+}
+async function onPhotoFile(e){
+  const file = e.target.files && e.target.files[0]; if(!file || !ed) return;
+  let blob;
+  try{ blob = await shrinkPhoto(file, 1600, 0.8); }catch(err){ toast(err.message); return; }
+  const hadPhoto = !!(ed.newPhoto || ed.station.photo), hadMarks = actives().some(x => x.x != null);
+  ed.newPhoto = { id: uid(), blob, date: '', name: '', fileId: '' };   // date、name 第一次儲存時固定
+  photoHint = hadPhoto && hadMarks ? '已換照片，原本的號碼位置都保留，請逐一檢查位置是否正確（可拖曳調整）。' : '';
+  await loadPhoto(); drawEditorHead();
+}
+$('inCam').onchange = onPhotoFile;
+$('inPick').onchange = onPhotoFile;
+
+/* ---------- 點檢項目 ---------- */
+function itemHtml(x, n){
+  const r = refOf(x), open = x.on && r === sel;
+  const head = `<div class="ihead">
+    <span class="no${x.x == null ? ' nomk' : ''}" title="${x.x == null ? '未標在照片' : ''}">${x.on ? n + 1 : '–'}</span>
+    <button class="iname" data-sel="${esc(r)}">${esc(x.name || '（未命名）')}<small>${esc(x.type)}${x.std ? '・' + esc(x.std) : ''}${x.on && x.x == null ? '・<span class="ph">未標在照片</span>' : ''}</small></button>
+    ${x.on ? `<button class="btn small mv" data-iu="${esc(r)}" aria-label="往上" ${n > 0 ? '' : 'disabled'}>↑</button>
+    <button class="btn small mv" data-id="${esc(r)}" aria-label="往下" ${n < actives().length - 1 ? '' : 'disabled'}>↓</button>`
+    : `<button class="btn small" data-restore="${esc(r)}">恢復</button>`}</div>`;
+  if(!open) return `<div class="item" data-ref="${esc(r)}">${head}</div>`;
+  const opts = x.options.join('\n');
+  return `<div class="item sel" data-ref="${esc(r)}">${head}<div class="ibody">
+    <div class="grid g2">
+      <div><label class="f">項目名稱 <span class="req">*</span></label><input class="fld" data-if="name" value="${esc(x.name)}" autocomplete="off"></div>
+      <div><label class="f">英文名稱</label><input class="fld" data-if="en" value="${esc(x.en)}" autocomplete="off"></div>
+      <div><label class="f">判定標準</label><input class="fld" data-if="std" value="${esc(x.std)}" autocomplete="off"></div>
+      <div><label class="f">英文標準</label><input class="fld" data-if="stdEn" value="${esc(x.stdEn)}" autocomplete="off"></div>
+    </div>
+    <label class="f" style="margin-top:10px">類型</label>
+    <div class="types">${TYPES.map(t => `<button class="chip" data-type="${t}" aria-pressed="${x.type === t}">${t}</button>`).join('')}</div>
+    ${x.type === '數值' ? `<div class="grid g3">
+      <div><label class="f">下限</label><input class="fld" data-if="lo" inputmode="decimal" value="${esc(x.lo)}" autocomplete="off"></div>
+      <div><label class="f">上限</label><input class="fld" data-if="hi" inputmode="decimal" value="${esc(x.hi)}" autocomplete="off"></div>
+      <div><label class="f">單位</label><input class="fld" data-if="unit" value="${esc(x.unit)}" autocomplete="off"></div></div>
+      <div class="hint">上下限可以只填一邊</div>` : ''}
+    ${x.type === '選單' ? `<div style="margin-top:10px"><label class="f">選項（一行一個，至少 2 個）</label>
+      <textarea class="fld" data-opts rows="4">${esc(opts)}</textarea>
+      <label class="f" style="margin-top:8px">勾選算正常的選項</label><div class="normals" data-normals></div></div>` : ''}
+    ${x.type === '拍照' ? '<div class="hint">巡檢時要拍一張照片</div>' : ''}
+    <div class="irow">
+      <button class="btn small" data-place="${esc(r)}">${x.x == null ? '標到照片' : '重新標位置'}</button>
+      ${x.x != null ? `<button class="btn small" data-unmark="${esc(r)}">不標在照片</button>` : ''}
+      <button class="btn small danger" data-off="${esc(r)}">停用這一項</button>
+    </div></div></div>`;
+}
+function drawItems(){
+  const box = $('items'); if(!box) return;
+  const act = actives(), off = ed.items.filter(x => !x.on);
+  $('itemsTitle').textContent = `點檢項目（${act.length}）`;
+  box.innerHTML = act.length ? act.map(itemHtml).join('') : '<div class="empty-note">還沒有項目：點照片空白處新增，或按「＋新增項目」。</div>';
+  $('offBox').hidden = !off.length;
+  $('offTitle').textContent = `已停用的項目（${off.length}）`;
+  $('offItems').innerHTML = off.map(x => itemHtml(x, -1)).join('');
+  const root = $('editor');
+  const find = r => ed.items.find(i => refOf(i) === r);
+  root.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {
+    const r = b.dataset.sel, x = find(r); if(!x || !x.on) return;
+    sel = sel === r ? '' : r; drawItems(); drawMarks();
+  });
+  root.querySelectorAll('[data-iu],[data-id]').forEach(b => b.onclick = () => {
+    const r = b.dataset.iu || b.dataset.id, dir = b.dataset.iu ? -1 : 1;
+    const a = actives(), i = a.findIndex(x => refOf(x) === r), j = i + dir;
+    if(j < 0 || j >= a.length) return;
+    const ia = ed.items.indexOf(a[i]), ja = ed.items.indexOf(a[j]);
+    [ed.items[ia], ed.items[ja]] = [ed.items[ja], ed.items[ia]];
+    drawItems(); drawMarks(); drawEditorHead();
+  });
+  root.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => {
+    const x = find(b.dataset.restore); if(!x) return;
+    ed.items.splice(ed.items.indexOf(x), 1); x.on = true; insertActive(x); sel = refOf(x);
+    drawItems(); drawMarks(); drawEditorHead(); toast(`已恢復「${x.name}」，排在最後`);
+  });
+  const cur = sel && find(sel);
+  if(!cur || !cur.on) return;
+  const body = box.querySelector('.item.sel');
+  body.querySelectorAll('[data-if]').forEach(el => el.oninput = () => {
+    cur[el.dataset.if] = el.value;
+    if(el.dataset.if === 'name'){ body.querySelector('.iname').firstChild.textContent = cur.name || '（未命名）'; }
+    drawEditorHead();
+  });
+  body.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { cur.type = b.dataset.type; drawItems(); drawEditorHead(); });
+  const ta = body.querySelector('[data-opts]');
+  if(ta){
+    const drawNormals = () => {
+      const nb = body.querySelector('[data-normals]');
+      nb.innerHTML = cur.options.length ? cur.options.map((o, k) => `<label class="chk"><input type="checkbox" data-nv="${k}" ${cur.normal.includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')
+        : '<div class="hint">先在上面輸入選項</div>';
+      nb.querySelectorAll('[data-nv]').forEach(c => c.onchange = () => {
+        const o = cur.options[+c.dataset.nv];
+        cur.normal = c.checked ? [...new Set([...cur.normal, o])] : cur.normal.filter(n => n !== o);
+        drawEditorHead();
+      });
+    };
+    ta.oninput = () => {
+      cur.options = [...new Set(ta.value.split('\n').map(t => t.trim()).filter(Boolean))];
+      cur.normal = cur.normal.filter(n => cur.options.includes(n));
+      drawNormals(); drawEditorHead();
+    };
+    drawNormals();
+  }
+  body.querySelectorAll('[data-place]').forEach(b => b.onclick = () => {
+    if(!$('photoImg')){ toast('請先拍照或選照片'); return; }
+    placing = b.dataset.place; drawPlace();
+    $('photoWrap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  body.querySelectorAll('[data-unmark]').forEach(b => b.onclick = () => { cur.x = cur.y = null; drawItems(); drawMarks(); drawEditorHead(); });
+  body.querySelectorAll('[data-off]').forEach(b => b.onclick = () => {
+    if(!confirm(`停用「${cur.name || '未命名'}」？\n巡檢時就不會再出現，後面的號碼會往前補。停用的項目收在最下面，可以恢復。`)) return;
+    ed.items.splice(ed.items.indexOf(cur), 1); cur.on = false; ed.items.push(cur);
+    if(placing === refOf(cur)) placing = '';
+    sel = ''; drawItems(); drawMarks(); drawPlace(); drawEditorHead();
+  });
+}
+// 捲到那一項並反白
+function focusItem(r, edit){
+  const el = document.querySelector(`.item[data-ref="${CSS.escape(r)}"]`); if(!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200);
+  if(edit){ const n = el.querySelector('[data-if="name"]'); if(n) n.focus({ preventScroll: true }); }
+}
+
+/* ---------- 儲存 ---------- */
+function checkEd(){
+  const s = ed.station;
+  if(!s.name.trim()) return { msg: '請填站點名稱', el: 'f_name' };
+  const a = actives();
+  for(let i = 0; i < a.length; i++){
+    const x = a[i], at = `第 ${i + 1} 項`;
+    if(!x.name.trim()) return { msg: at + '請填項目名稱', ref: refOf(x) };
+    if(x.type === '數值'){
+      const lo = num(x.lo), hi = num(x.hi);
+      if(Number.isNaN(lo) || Number.isNaN(hi)) return { msg: at + '的上下限要是數字', ref: refOf(x) };
+      if(lo != null && hi != null && lo > hi) return { msg: at + '下限大於上限', ref: refOf(x) };
+    }
+    if(x.type === '選單' && x.options.length < 2) return { msg: at + '選單至少要 2 個選項', ref: refOf(x) };
+  }
+  return null;
+}
+async function saveEd(){
+  if(!ed) return;
+  if(uploading){ toast('上傳中，請稍候再儲存'); return; }
+  const bad = checkEd();
+  if(bad){
+    toast(bad.msg);
+    if(bad.el){ $(bad.el).focus(); $(bad.el).scrollIntoView({ block: 'center' }); }
+    if(bad.ref){ sel = bad.ref; drawItems(); drawMarks(); focusItem(bad.ref, true); }
+    return;
+  }
+  const hasPhoto = !!(ed.newPhoto || ed.station.photo);
+  if(ed.station.on && ed.station.tabletOk && !hasPhoto
+    && !confirm('這站還沒有照片，巡檢人員會看不到號碼位置。仍要儲存嗎？\n（平板不帶入的站，照片才是選填）')) return;
+  // 照片的 date、name 第一次儲存時固定，之後重送都相同（伺服器用檔名認出同一張）
+  if(ed.newPhoto && !ed.newPhoto.date){ ed.newPhoto.date = today(); ed.newPhoto.name = ed.station.name.trim(); }
+  ed.station.name = ed.station.name.trim();
+  const d = { key: ed.key, rev: (ed.rev || 0) + 1, savedAt: nowStr(), known: [...ed.known],
+    station: clone(ed.station), items: clone(ed.items), newPhoto: ed.newPhoto ? { ...ed.newPhoto } : null };
+  try{ await Store.put('drafts', d); }
+  catch(e){ toast('存到平板失敗：' + e.message); return; }
+  drafts.set(d.key, d);
+  ed.rev = d.rev; edBase = snap();
+  drawAll(); drawEditorHead();
+  if(isOnline()){ toast('已存在平板，開始上傳'); uploadAll(); }
+  else toast('已存在平板（離線），回到有網路的地方再上傳');
+}
+async function dropDraft(){
+  const d = drafts.get(ed.key); if(!d) return;
+  if(!confirm(d.station.id ? '刪除這份還沒上傳的修改？這站會回到上次上傳的內容。' : '刪除這個還沒上傳的新站點？')) return;
+  await Store.del('drafts', d.key); drafts.delete(d.key);
+  if(d.station.id){ openStation(d.station.id, true); }
+  else{ ed = null; edBase = ''; drawEditor(); }
+  drawAll();
+}
+
+/* ---------- 列印 QR ---------- */
+$('btnPrint').onclick = () => {
+  if(!cfg) return;
+  if(typeof qrcode !== 'function'){ toast('QR 程式沒有載入，請連網重新整理'); return; }
+  const groups = cfg.routes.map(r => ({ r, rows: routeRows(r.id) }));
+  const orphan = routeRows('').concat(cfg.stations.filter(s => s.routeId && !routeOf(s.routeId)).map(s => rowOf(s, draftFor(s.id))));
+  if(orphan.length) groups.push({ r: { name: '未指定路線' }, rows: orphan });
+  const ov = document.createElement('div'); ov.className = 'ov';
+  ov.innerHTML = `<div class="sheet" role="dialog" aria-label="列印 QR"><header><h3>列印 QR</h3><button class="btn small" data-x>關閉</button></header>
+    <div class="list prlist">
+      <p class="note">A4 直式，每頁 6 張。還沒上傳的站（新站點或有修改還沒上傳）不能印，請先上傳。</p>
+      <div class="chips"><button class="btn small" data-all>全選</button><button class="btn small" data-none>全不選</button></div>
+      ${groups.map(g => `<div class="rt">${esc(g.r.name || g.r.id)}</div>` + g.rows.map(r => {
+        const can = r.id && !r.pending;
+        return `<label class="chk${can ? '' : ' dis'}"><input type="checkbox" data-sid="${esc(r.id)}" ${can ? (r.on ? 'checked' : '') : 'disabled'}>
+          ${esc(r.id || '（未上傳）')} ${esc(r.name)}${r.on ? '' : '（停用）'}${can ? '' : '・未上傳'}</label>`;
+      }).join('')).join('')}
+    </div><footer><button class="btn primary" data-go></button></footer></div>`;
+  document.body.appendChild(ov);
+  const boxes = [...ov.querySelectorAll('[data-sid]:not(:disabled)')], go = ov.querySelector('[data-go]');
+  const upd = () => { const n = boxes.filter(b => b.checked).length; go.textContent = `列印 ${n} 張（${Math.ceil(n / 6)} 頁）`; go.disabled = !n; };
+  boxes.forEach(b => b.onchange = upd); upd();
+  ov.querySelector('[data-all]').onclick = () => { boxes.forEach(b => b.checked = true); upd(); };
+  ov.querySelector('[data-none]').onclick = () => { boxes.forEach(b => b.checked = false); upd(); };
+  ov.querySelector('[data-x]').onclick = () => ov.remove();
+  go.onclick = () => {
+    const ids = boxes.filter(b => b.checked).map(b => b.dataset.sid);
+    renderQr(ids.map(id => cfg.stations.find(s => s.id === id)).filter(Boolean));
+    ov.remove();
+    setTimeout(() => window.print(), 100);
+  };
+};
+const qrUrl = id => PATROL_PAGE_URL + '?s=' + encodeURIComponent(id);
+function qrSvg(text){
+  const qr = qrcode(0, 'M');
+  qr.addData(text, 'Byte'); qr.make();
+  return qr.createSvgTag({ cellSize: 1, margin: 0, scalable: true }).replace('<svg ', '<svg shape-rendering="crispEdges" ');
+}
+function renderQr(list){
+  const pages = [];
+  for(let i = 0; i < list.length; i += 6) pages.push(list.slice(i, i + 6));
+  $('printArea').innerHTML = pages.map(p => `<div class="qpage">${p.map(s => `<div class="qcard">
+      <div class="qr">${qrSvg(qrUrl(s.id))}</div>
+      <div class="qid">${esc(s.id)}</div>
+      <div class="qn">${esc(s.name)}</div>
+      ${s.en ? `<div class="qe">${esc(s.en)}</div>` : ''}
+      ${s.area ? `<div class="qa">${esc(s.area)}</div>` : ''}
+      ${s.tabletOk === false ? '<div class="qw">平板請勿帶入，看完出來再填寫<br>Do not bring the tablet inside</div>' : ''}
+    </div>`).join('')}</div>`).join('');
+}
+
+/* ---------- 啟動 ---------- */
+(async function init(){
+  await Store.init();
+  cfg = (await Store.get('configAll')) || null;
+  (await Store.all('drafts')).forEach(d => drafts.set(d.key, d));
+  curRoute = (await Store.get('adminRoute')) || '';
+  if(cfg && !cfg.routes.some(r => r.id === curRoute)) curRoute = cfg.routes.length ? cfg.routes[0].id : '';
+  drawAll(); drawEditor();
+  if(isOnline()){
+    try{ await refreshConfig(); }
+    catch(e){ toast((cfg ? '站點資料更新失敗，使用上次的資料：' : '站點資料下載失敗：') + e.message); }
+    if(drafts.size && sessionStorage.getItem(PW_KEY)) uploadAll();
+  }
+})();
+
+if('serviceWorker' in navigator && location.protocol === 'https:'){
+  navigator.serviceWorker.register('sw.js', { scope: './' }).catch(err => console.warn('Service Worker 註冊失敗', err));
+}
+</script>
+</body>
+</html>
