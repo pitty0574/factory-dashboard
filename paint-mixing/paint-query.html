@@ -141,6 +141,33 @@
   .modal input { width: 100%; }
   .modal .msg { margin: 10px 0 0; }
   .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+  /* 比較分析 */
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ctl { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+  .ctl select { max-width: 360px; }
+  .an-note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+  .chart { width: 100%; }
+  .chart svg { display: block; width: 100%; overflow: visible; }
+  .chart-title { font-size: 14px; color: var(--text); margin: 10px 0 2px; }
+  svg .ax { stroke: var(--border); stroke-width: 1; }
+  svg .grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 4; opacity: .7; }
+  svg text { fill: var(--muted); font-size: 12px; font-family: inherit; }
+  svg .ln { fill: none; stroke: var(--accent); stroke-width: 2; }
+  svg .pt { stroke: var(--panel); stroke-width: 1; }
+  svg .pt.o, svg .dot.o { fill: var(--old); }
+  svg .pt.n, svg .dot.n { fill: var(--new); }
+  svg .dot { opacity: .55; }
+  svg .dot.n { opacity: .95; }
+  svg .bd { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  svg text.bdl { fill: var(--warn); font-size: 12px; }
+  svg .fit { stroke: var(--warn); stroke-width: 1.5; }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .legend i.o { background: var(--old); } .legend i.n { background: var(--new); }
+  .stockline { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; margin-bottom: 10px; }
+  .stockline b { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .tag { font-size: 12px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--warn); color: var(--warn); }
+  table.result tr.few td { color: var(--muted); }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 6px;
     background: var(--panel); color: var(--text); border: 1px solid var(--ok); box-shadow: var(--shadow); }
 </style>
@@ -201,6 +228,48 @@
     <div class="notes">
       <label class="chk" id="undatedBox" hidden><input type="checkbox" id="fUndated"><span id="undatedTxt"></span></label>
       <label class="chk" id="needBox" hidden><input type="checkbox" id="fNeed"><span id="needTxt"></span></label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2 class="panel-title">ANALYSIS<span class="zh">比較分析（依上方篩選；不含需確認資料，除非勾選加入）</span></h2>
+      <div class="tabs" id="anTabs">
+        <button type="button" class="btn sm" data-tab="trend" aria-pressed="true">趨勢</button>
+        <button type="button" class="btn sm" data-tab="vendor">廠商比較</button>
+        <button type="button" class="btn sm" data-tab="lot">批號比較</button>
+        <button type="button" class="btn sm" data-tab="drum">桶號比較</button>
+        <button type="button" class="btn sm" data-tab="scatter">溫度 × 粘度</button>
+      </div>
+    </div>
+    <div data-pane="trend">
+      <div class="ctl"><div><span class="fl">區間</span><div class="quick">
+        <button type="button" class="btn sm" data-gran="week">每週</button><button type="button" class="btn sm" data-gran="month" aria-pressed="true">每月</button></div></div></div>
+      <div class="chart-title">平均溶劑比例（溶劑 ÷ 主劑）</div><div class="chart" id="trendRatio"></div>
+      <div class="chart-title">平均粘度（秒）</div><div class="chart" id="trendVisc"></div>
+      <div class="legend"><span><i class="o"></i>歷史資料</span><span><i class="n"></i>新資料（平板）</span><span style="color:var(--warn)">┆ 虛線＝歷史資料與新資料的分界</span></div>
+      <p class="an-note" id="trendNote"></p>
+    </div>
+    <div data-pane="vendor" hidden>
+      <div class="ctl"><div><label class="fl" for="vType">種類</label><select class="inp" id="vType"></select></div></div>
+      <div id="vendorBox"></div>
+      <p class="an-note">同一種類下比較各廠商；不受上方「廠商」「種類」篩選影響，其他條件照用。標準差為樣本標準差（2 筆以上才計算）。</p>
+    </div>
+    <div data-pane="lot" hidden>
+      <div class="ctl"><div><label class="fl" for="lPart">件號</label><select class="inp" id="lPart"></select></div></div>
+      <div id="lotBox"></div>
+      <p class="an-note">選一個件號，比較各批號的粘度；少於 3 筆標示「筆數少」。不受上方「件號」「批號」篩選影響。</p>
+    </div>
+    <div data-pane="drum" hidden>
+      <div class="ctl"><div><label class="fl" for="dLot">批號（只有平板新資料有桶號）</label><select class="inp" id="dLot"></select></div></div>
+      <div id="drumBox"></div>
+      <p class="an-note">一筆紀錄用了多桶時，該筆的粘度與溶劑比例算入每一桶；用量取自「桶號明細」。剩餘量取自「批號庫存」。</p>
+    </div>
+    <div data-pane="scatter" hidden>
+      <div class="ctl"><div><label class="fl" for="sPart">件號</label><select class="inp" id="sPart"></select></div></div>
+      <div class="chart" id="scatterBox"></div>
+      <div class="legend"><span><i class="o"></i>歷史資料</span><span><i class="n"></i>新資料（平板）</span><span style="color:var(--warn)">— 迴歸線</span></div>
+      <p class="an-note" id="scatterNote"></p>
     </div>
   </section>
 
@@ -595,6 +664,227 @@
     filterRows, getFilter, mean, sd, esc, fmtN, str, num, toast, showTop, VENDOR_ORDER, TYPE_ORDER, NO_TYPE };
 
   loadAll();
+})();
+</script>
+<script>
+/* ---------- 比較分析（SVG 自行繪製，不用外部圖表套件） ---------- */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const PQ = window.PQ, esc = PQ.esc, fmtN = PQ.fmtN, mean = PQ.mean, sd = PQ.sd;
+  let tab = 'trend', gran = 'month', last = null;
+  const NS = 'http://www.w3.org/2000/svg';
+  const pad = n => String(n).padStart(2, '0');
+
+  document.querySelectorAll('#anTabs [data-tab]').forEach(b => b.addEventListener('click', () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll('#anTabs [data-tab]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+    render();
+  }));
+  document.querySelectorAll('[data-gran]').forEach(b => b.addEventListener('click', () => {
+    gran = b.dataset.gran; document.querySelectorAll('[data-gran]').forEach(x => x.setAttribute('aria-pressed', x === b)); render();
+  }));
+  ['vType', 'lPart', 'dLot', 'sPart'].forEach(id => $(id).addEventListener('change', () => { $(id).dataset.user = '1'; render(); }));
+  let rt = null; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+
+  window.PQ_onApply = () => { last = Date.now(); render(); };
+  // 比較用的資料：上方篩選但略過指定欄位，需確認依勾選
+  const base = skip => PQ.filterRows(PQ.getFilter(), skip).stat;
+
+  function render() {
+    if (!PQ.all.length) return;
+    if (tab === 'trend') renderTrend();
+    else if (tab === 'vendor') renderVendor();
+    else if (tab === 'lot') renderLot();
+    else if (tab === 'drum') renderDrum();
+    else renderScatter();
+  }
+
+  /* ---------- SVG 工具 ---------- */
+  function el(tag, attrs, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function niceTicks(lo, hi, n) {
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0) || 10 * mag;
+    const t0 = Math.floor(lo / step) * step, out = [];
+    for (let t = t0; ; t += step) { out.push(+t.toFixed(10)); if (t >= hi - step * 1e-9 || out.length > 50) break; }   // 最後一格一定涵蓋最大值
+    return out;
+  }
+  const decimals = step => Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9)));
+
+  /* ---------- 趨勢 ---------- */
+  function bucketOf(date) {
+    if (gran === 'month') return date.slice(0, 7);
+    const d = new Date(date + 'T00:00:00'); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd);   // 週一
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function renderTrend() {
+    const rows = base({}), dated = rows.filter(r => r.date);
+    const map = new Map();
+    dated.forEach(r => { const k = bucketOf(r.date); if (!map.has(k)) map.set(k, []); map.get(k).push(r); });
+    const keys = [...map.keys()].sort();
+    const pts = keys.map(k => { const a = map.get(k); return { k, n: a.length, ratio: mean(a.map(r => r.solvRatio)), visc: mean(a.map(r => r.visc)), hasNew: a.some(r => r.src === '新'), hasOld: a.some(r => r.src === '舊') }; });
+    // 分界：第一個含新資料的區間之前
+    const bi = pts.some(p => p.hasOld) ? pts.findIndex(p => p.hasNew) : -1;
+    lineChart($('trendRatio'), pts, 'ratio', bi, 3);
+    lineChart($('trendVisc'), pts, 'visc', bi, 2);
+    const und = rows.length - dated.length;
+    $('trendNote').textContent = `${gran === 'month' ? '每月' : '每週（週一起算）'}平均，共 ${pts.length} 個區間、${dated.length.toLocaleString()} 筆` +
+      (und ? `；沒有日期的 ${und.toLocaleString()} 筆不列入趨勢圖` : '') + '。不同件號混在一起時平均值意義有限，建議先在上方篩選件號或種類。';
+  }
+  function lineChart(box, pts, field, bi, dg) {
+    box.innerHTML = '';
+    const P = pts.filter(p => p[field] != null);
+    if (!P.length) { box.innerHTML = '<div class="empty">沒有可畫的資料（需有日期）</div>'; return; }
+    const W = Math.max(480, box.clientWidth || 900), H = 230, L = 56, R = 16, T = 18, B = 34;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': field === 'ratio' ? '溶劑比例趨勢' : '粘度趨勢' }, box);
+    const vals = P.map(p => p[field]), ticks = niceTicks(Math.min(...vals), Math.max(...vals), 5);
+    const y0 = ticks[0], y1 = ticks[ticks.length - 1], dgT = decimals(ticks[1] - ticks[0] || 1);
+    const xs = i => L + (pts.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (pts.length - 1));
+    const ys = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0 || 1));
+    ticks.forEach(t => { el('line', { class: 'grid', x1: L, x2: W - R, y1: ys(t), y2: ys(t) }, svg); el('text', { x: L - 8, y: ys(t) + 4, 'text-anchor': 'end' }, svg, t.toFixed(dgT)); });
+    el('line', { class: 'ax', x1: L, x2: W - R, y1: H - B, y2: H - B }, svg);
+    const every = Math.max(1, Math.ceil(pts.length / Math.floor((W - L - R) / 70)));
+    pts.forEach((p, i) => { if (i % every === 0 || i === pts.length - 1) el('text', { x: xs(i), y: H - B + 18, 'text-anchor': 'middle' }, svg, gran === 'month' ? p.k : p.k.slice(2)); });
+    let d = ''; pts.forEach((p, i) => { if (p[field] == null) return; d += (d ? 'L' : 'M') + xs(i).toFixed(1) + ' ' + ys(p[field]).toFixed(1); });
+    el('path', { class: 'ln', d }, svg);
+    if (bi > 0) {
+      const bx = (xs(bi - 1) + xs(bi)) / 2;
+      el('line', { class: 'bd', x1: bx, x2: bx, y1: T - 6, y2: H - B }, svg);
+      el('text', { class: 'bdl', x: bx - 6, y: T + 4, 'text-anchor': 'end' }, svg, '← 歷史資料');
+      el('text', { class: 'bdl', x: bx + 6, y: T + 4 }, svg, '新資料 →');
+    }
+    pts.forEach((p, i) => {
+      if (p[field] == null) return;
+      const c = el('circle', { class: 'pt ' + (p.hasNew ? 'n' : 'o'), cx: xs(i), cy: ys(p[field]), r: pts.length > 80 ? 2.5 : 4 }, svg);
+      el('title', {}, c, `${p.k}：${p.n} 筆，平均 ${p[field].toFixed(dg)}`);
+    });
+  }
+
+  /* ---------- 表格 ---------- */
+  const f2 = v => fmtN(v, 2), f3 = v => fmtN(v, 3);
+  function table(head, rows, cls) {
+    return '<div class="tbl-wrap"><table class="result"><thead><tr>' + head.map(h => `<th${/^[#＃]/.test(h) ? ' class="num"' : ''}>${esc(h.replace(/^#/, ''))}</th>`).join('') + '</tr></thead><tbody>' +
+      (rows.length ? rows.map((r, i) => `<tr class="${cls ? cls(i) : ''}">` + r.map((c, j) => `<td${/^#/.test(head[j]) ? ' class="num"' : ''}>${c}</td>`).join('') + '</tr>').join('')
+        : `<tr><td colspan="${head.length}" class="empty">沒有資料</td></tr>`) + '</tbody></table></div>';
+  }
+  function setSel(sel, opts, def) {
+    const keep = sel.dataset.user && opts.some(o => o[0] === sel.value) ? sel.value : def;
+    sel.innerHTML = opts.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('');
+    sel.value = opts.some(o => o[0] === keep) ? keep : (opts[0] ? opts[0][0] : '');
+    if (!sel.dataset.user || sel.value !== keep) delete sel.dataset.user;
+    return sel.value;
+  }
+  const counts = (rows, f) => { const m = new Map(); rows.forEach(r => { const k = f(r); if (k) m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
+
+  /* ---------- 廠商比較 ---------- */
+  function renderVendor() {
+    const rows = base({ vendor: 1, type: 1 }), f = PQ.getFilter();
+    const types = counts(rows, r => r.type || PQ.NO_TYPE);
+    const order = PQ.TYPE_ORDER.concat([PQ.NO_TYPE]);
+    types.sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99));
+    const t = setSel($('vType'), types.map(x => [x[0], `${x[0]}（${x[1].toLocaleString()} 筆）`]), f.type || (types[0] && types[0][0]));
+    const inT = rows.filter(r => (r.type || PQ.NO_TYPE) === t);
+    const vendors = PQ.VENDOR_ORDER.concat(counts(inT, r => r.vendor).map(x => x[0]).filter(v => PQ.VENDOR_ORDER.indexOf(v) < 0));
+    $('vendorBox').innerHTML = table(['廠商', '#筆數', '#粘度平均', '#粘度標準差', '#溶劑比例平均', '#溶劑比例標準差', '#件號數'], vendors.map(v => {
+      const a = inT.filter(r => r.vendor === v), vi = a.map(r => r.visc), ra = a.map(r => r.solvRatio);
+      return [esc(v), a.length.toLocaleString(), f2(mean(vi)), f2(sd(vi)), f3(mean(ra)), f3(sd(ra)), new Set(a.map(r => r.part)).size];
+    }));
+  }
+
+  /* ---------- 批號比較 ---------- */
+  function lotStats(a) {
+    const vi = a.map(r => r.visc).filter(v => v != null), dates = a.map(r => r.date).filter(Boolean).sort();
+    return { n: a.length, mean: mean(vi), min: vi.length ? Math.min(...vi) : null, max: vi.length ? Math.max(...vi) : null, sd: sd(vi), ratio: mean(a.map(r => r.solvRatio)),
+      first: dates[0] || '', last: dates[dates.length - 1] || '', src: [...new Set(a.map(r => r.src))].join('／') };
+  }
+  function lotTable(rows) {
+    const m = new Map(); rows.forEach(r => { const k = r.lot || '（未填批號）'; if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+    return [...m.entries()].map(([lot, a]) => ({ lot, ...lotStats(a) })).sort((a, b) => b.last.localeCompare(a.last) || b.n - a.n);
+  }
+  function renderLot() {
+    const rows = base({ part: 1, lot: 1 }), f = PQ.getFilter();
+    const parts = counts(rows, r => r.part);
+    const want = parts.find(p => p[0].toUpperCase() === f.part.toUpperCase()) || (f.part ? parts.find(p => PQ.view.list.some(r => r.part === p[0])) : null);
+    const part = setSel($('lPart'), parts.map(x => [x[0], `${x[0]}（${x[1].toLocaleString()} 筆）`]), want ? want[0] : (parts[0] && parts[0][0]));
+    const lots = lotTable(rows.filter(r => r.part === part));
+    $('lotBox').innerHTML = table(['批號', '#筆數', '#粘度平均', '#最小', '#最大', '#標準差', '#溶劑比例平均', '期間', '來源', ''], lots.map(l =>
+      [esc(l.lot), l.n, f2(l.mean), f2(l.min), f2(l.max), f2(l.sd), f3(l.ratio), esc(l.first === l.last ? l.first : l.first + '～' + l.last), esc(l.src), l.n < 3 ? '<span class="tag">筆數少</span>' : '']),
+      i => lots[i].n < 3 ? 'few' : '');
+  }
+  PQ.lotTable = lotTable;
+
+  /* ---------- 桶號比較（只有新資料） ---------- */
+  const drumKey = no => /^\d+$/.test(no) ? String(Number(no)) : no;
+  function drumStats(recs) {
+    const qty = new Map(); PQ.drums.forEach(d => { qty.set(d.id + '\u0001' + drumKey(d.no), (qty.get(d.id + '\u0001' + drumKey(d.no)) || 0) + (d.qty || 0)); });
+    const m = new Map();
+    recs.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).forEach(r => r.drums.forEach(no => {   // 各筆依時間先後
+      const k = drumKey(no); if (!m.has(k)) m.set(k, { no, recs: [], qty: 0 });
+      const e = m.get(k); e.recs.push(r); e.qty += qty.get(r.id + '\u0001' + k) || 0;
+    }));
+    return [...m.values()].sort((a, b) => (Number(a.no) || 0) - (Number(b.no) || 0) || a.no.localeCompare(b.no));
+  }
+  function renderDrum() {
+    const rows = base({ lot: 1 }).filter(r => r.src === '新' && r.drums.length);
+    const lots = counts(rows, r => r.part + '｜' + r.lot);
+    const f = PQ.getFilter();
+    const want = f.lot ? lots.find(l => l[0].split('｜')[1].toUpperCase() === f.lot) : null;
+    const k = setSel($('dLot'), lots.map(x => [x[0], `${x[0]}（${x[1]} 筆）`]), want ? want[0] : (lots[0] && lots[0][0]));
+    if (!k) { $('drumBox').innerHTML = '<div class="empty">目前條件下沒有平板新資料的桶號（歷史資料沒有桶號）</div>'; return; }
+    const [part, lot] = k.split('｜');
+    const recs = rows.filter(r => r.part === part && r.lot === lot);
+    const st = PQ.stock.find(s => s.part.toUpperCase() === part.toUpperCase() && s.lot.toUpperCase() === lot.toUpperCase());
+    const ds = drumStats(recs);
+    $('drumBox').innerHTML = (st ? `<div class="stockline"><span>批號庫存：總桶數 <b>${esc(st.total || '–')}</b></span><span>使用中桶號 <b>${esc(st.maxDrum || '–')}</b></span>` +
+      `<span>未開桶數 <b>${esc(st.unopened || '–')}</b></span><span>剩餘 <b>${esc(st.remainKg || '–')}</b> KG</span><span>最後使用日 <b>${esc(st.lastDate || '–')}</b></span></div>` : '<div class="stockline">「批號庫存」沒有這個批號</div>') +
+      table(['桶號', '#筆數', '#用量合計(KG)', '#粘度平均', '粘度（各筆）', '#溶劑比例平均', '#異常次數'], ds.map(d => [esc(d.no) + (recs[0].total ? ' / ' + recs[0].total : ''), d.recs.length, fmtN(d.qty, 1),
+        f2(mean(d.recs.map(r => r.visc))), esc(d.recs.map(r => r.visc == null ? '–' : r.visc.toFixed(2)).join('、')), f3(mean(d.recs.map(r => r.solvRatio))), d.recs.filter(r => r.abn).length]));
+  }
+  PQ.drumStats = drumStats;
+
+  /* ---------- 溫度 × 粘度 ---------- */
+  function renderScatter() {
+    const rows = base({ part: 1 }), f = PQ.getFilter();
+    const parts = counts(rows.filter(r => r.temp != null && r.visc != null), r => r.part);
+    const opts = [['', `全部（依上方篩選${f.part ? '：' + f.part : ''}）`]].concat(parts.map(x => [x[0], `${x[0]}（${x[1].toLocaleString()} 筆）`]));
+    const part = setSel($('sPart'), opts, '');
+    const src = part ? rows.filter(r => r.part === part) : PQ.view.stat;
+    const pts = src.filter(r => r.temp != null && r.visc != null);
+    const box = $('scatterBox'); box.innerHTML = '';
+    if (!pts.length) { box.innerHTML = '<div class="empty">沒有同時填了溫度與粘度的資料</div>'; $('scatterNote').textContent = ''; return; }
+    const W = Math.max(480, box.clientWidth || 900), H = 340, L = 56, R = 16, T = 14, B = 40;
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': '溫度與粘度散佈圖' }, box);
+    const xsV = pts.map(r => r.temp), ysV = pts.map(r => r.visc);
+    const xt = niceTicks(Math.min(...xsV), Math.max(...xsV), 8), yt = niceTicks(Math.min(...ysV), Math.max(...ysV), 6);
+    const X = v => L + (W - L - R) * (v - xt[0]) / (xt[xt.length - 1] - xt[0] || 1), Y = v => T + (H - T - B) * (1 - (v - yt[0]) / (yt[yt.length - 1] - yt[0] || 1));
+    yt.forEach(t => { el('line', { class: 'grid', x1: L, x2: W - R, y1: Y(t), y2: Y(t) }, svg); el('text', { x: L - 8, y: Y(t) + 4, 'text-anchor': 'end' }, svg, t.toFixed(decimals(yt[1] - yt[0] || 1))); });
+    xt.forEach(t => { el('line', { class: 'grid', x1: X(t), x2: X(t), y1: T, y2: H - B }, svg); el('text', { x: X(t), y: H - B + 18, 'text-anchor': 'middle' }, svg, t.toFixed(decimals(xt[1] - xt[0] || 1))); });
+    el('text', { x: (L + W - R) / 2, y: H - 4, 'text-anchor': 'middle' }, svg, '塗料溫度（℃）');
+    el('text', { x: 14, y: (T + H - B) / 2, 'text-anchor': 'middle', transform: `rotate(-90 14 ${(T + H - B) / 2})` }, svg, '粘度（秒）');
+    const tip = pts.length <= 1500;
+    pts.slice().sort((a, b) => (a.src === '新') - (b.src === '新')).forEach(r => {
+      const c = el('circle', { class: 'dot ' + (r.src === '新' ? 'n' : 'o'), cx: X(r.temp).toFixed(1), cy: Y(r.visc).toFixed(1), r: r.src === '新' ? 4 : 3 }, svg);
+      if (tip) el('title', {}, c, `${r.date || r.period || ''} ${r.part} ${r.lot}：${r.temp}℃、${r.visc} 秒`);
+    });
+    // 簡單線性迴歸
+    const n = pts.length, mx = mean(xsV), my = mean(ysV);
+    let sxy = 0, sxx = 0, syy = 0; pts.forEach(r => { sxy += (r.temp - mx) * (r.visc - my); sxx += (r.temp - mx) ** 2; syy += (r.visc - my) ** 2; });
+    let fit = '';
+    if (n >= 3 && sxx > 0) {
+      const b = sxy / sxx, a = my - b * mx, rr = syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0;
+      el('line', { class: 'fit', x1: X(xt[0]), y1: Y(a + b * xt[0]), x2: X(xt[xt.length - 1]), y2: Y(a + b * xt[xt.length - 1]) }, svg);
+      fit = `；迴歸：粘度 ≈ ${a.toFixed(2)} ${b < 0 ? '−' : '+'} ${Math.abs(b).toFixed(3)} × 溫度，相關係數 r = ${rr.toFixed(2)}（溫度每升 1℃，粘度約${b < 0 ? '降' : '升'} ${Math.abs(b).toFixed(2)} 秒）`;
+    }
+    $('scatterNote').textContent = `${n.toLocaleString()} 筆（新 ${pts.filter(r => r.src === '新').length}、舊 ${pts.filter(r => r.src === '舊').length}）${fit}`;
+  }
 })();
 </script>
 </body>
