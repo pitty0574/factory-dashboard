@@ -565,7 +565,7 @@ function rebalance(){
 }
 function formRecord(){
   const ds = f.drums.filter(d => String(d.no).trim() !== '').map(d => ({ no: String(d.no).trim(), qty: d.qty }));
-  if(ds.length === 1) ds[0].qty = f.main;   // 單桶：該桶用量＝主劑用量
+  if(f.drums.length === 1 && ds.length === 1) ds[0].qty = f.main;   // 單桶：該桶用量＝主劑用量（多列時即使新桶還沒填桶號也照各列用量）
   return { part: f.part, lot: f.lot, main: f.main, drums: ds, total_drums: f.total };
 }
 // 桶號下方：已開封的桶（點一下帶入、再點一次取消）、選定各桶的剩餘量、兩種提示
@@ -996,7 +996,7 @@ function drawDrums(){
     row.innerHTML = `<span class="lbl stk">第 <span class="en">No.</span></span><input class="fld no" data-k="no${i}" inputmode="numeric" autocomplete="off"` +
       ` placeholder="${nl ? '無標示 No label' : '請看桶子標籤 Enter the number on the drum label'}" aria-label="桶號 Drum No. ${i+1}" value="${nl ? '' : esc(d.no)}">` +
       `<span class="lbl stk">桶 <span class="en">drum</span></span><button class="chip nl" aria-pressed="${nl}">無標示 <span class="en">No label</span></button>` +
-      (multi ? `<input class="fld qty" data-k="qty${i}" inputmode="decimal" placeholder="該桶用量 KG" aria-label="該桶用量 Drum KG" value="${esc(d.qty)}">` +
+      (multi ? `<input class="fld qty" data-k="qty${i}" inputmode="decimal" placeholder="該桶用量" aria-label="該桶用量 Drum KG" value="${esc(d.qty)}"><span class="lbl">KG</span>` +
         `<button class="x" aria-label="移除這桶 Remove drum">✕</button>` : '');
     row.querySelector('.fld.no').oninput = e => { d.no = e.target.value.replace(/\D/g, ''); auto.delete('drums'); rebalance(); drawDrums(); drawAuto(); };
     row.querySelector('.nl').onclick = () => { d.no = nl ? '' : NO_LABEL; auto.delete('drums'); rebalance(); drawDrums(); drawAuto(); };
