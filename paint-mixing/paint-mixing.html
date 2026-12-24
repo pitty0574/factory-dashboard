@@ -721,6 +721,18 @@ const normCode = v => String(v ?? '').toUpperCase().replace(/[-\s]/g, '');
 const typeLabel = t => `${t} <span class="en">${TYPE_EN[t] || ''}</span>`;
 const vendorLabel = v => v ? esc(v) : '未指定 <span class="en">None</span>';
 function paintParts(){ return Object.entries(M.parts).filter(([, p]) => p.on !== false && typeOf(p) !== null); }
+// 「塗料主檔」啟用＝N 的件號：不列在清單與搜尋；輸入完整件號時提示相近的啟用件號
+function isOff(code){
+  const c = normCode(code), hit = Object.entries(M.parts).filter(([k]) => normCode(k) === c);
+  return hit.length > 0 && hit.every(([, p]) => p.on === false);
+}
+function nearActive(code, type){
+  const nq = normCode(code);
+  const near = ([k]) => { const c = normCode(k); return oneOff(c, nq) || (nq.length >= 4 && c.length >= 4 && (c.includes(nq) || nq.includes(c))); };
+  const pool = type ? Object.entries(M.parts).filter(([, p]) => p.on !== false && p.type === type) : paintParts();
+  return sortParts(pool.filter(near)).map(([k]) => k);
+}
+const OFF_MSG = '此件號已停用，是不是這個？This part is disabled. Did you mean';
 function selVendors(){
   const vs = [];
   [...M.vendors, ...paintParts().map(([, p]) => p.v || '')].forEach(v => { if(!vs.some(x => same(x, v))) vs.push(v); });
@@ -791,8 +803,19 @@ function drawSel(){
     m.onclick = () => { selMore = true; drawSel(); }; list.appendChild(m);
   }
   if(!nq) return;
+  // 輸入的是停用的件號：提示相近的啟用件號，不提供新增
+  const off = isOff(selQ);
+  const sugg = off ? nearActive(selQ).slice(0, 8) : [];
+  if(off){
+    const n = document.createElement('div'); n.className = 'selnote hint warn'; n.id = 'offNote';
+    n.innerHTML = `「${esc(selQ.trim().toUpperCase())}」此件號已停用，是不是這個？<span class="en">This part is disabled. Did you mean</span>` + (sugg.length ? '' : `<br>沒有相近的啟用件號 <span class="en">No similar active part</span>`);
+    const g = document.createElement('div'); g.className = 'quick';
+    sugg.forEach(code => { const p = M.parts[code]; const b = partBtn(code, p, `<span class="where">${vendorLabel(p.v)}｜${esc(typeOf(p))}</span>`); b.classList.add('alt'); g.appendChild(b); });
+    extra.append(n, g);
+  }
   // 其他廠商或種類有符合的：列在下方並註明，選了就自動切換
-  const others = sortParts(all.filter(([, p]) => !(same(p.v, sel.vendor) && typeOf(p) === sel.type)).filter(e => partMatch(e, nq))).slice(0, 12);
+  const others = sortParts(all.filter(([, p]) => !(same(p.v, sel.vendor) && typeOf(p) === sel.type)).filter(e => partMatch(e, nq)))
+    .filter(([k]) => !sugg.includes(k)).slice(0, 12);
   if(others.length){
     const n = document.createElement('div'); n.className = 'selnote';
     n.innerHTML = '其他廠商／種類也有 <span class="en">Also found in other vendors / types</span>';
@@ -800,7 +823,7 @@ function drawSel(){
     others.forEach(([code, p]) => { const b = partBtn(code, p, `<span class="where">${vendorLabel(p.v)}｜${esc(typeOf(p))}</span>`); b.classList.add('alt'); g.appendChild(b); });
     extra.append(n, g);
   }
-  if(!inScope.length && !others.length){
+  if(!inScope.length && !others.length && !off){
     const n = document.createElement('div'); n.className = 'selnote';
     n.innerHTML = '找不到這個件號 <span class="en">No matching part</span>';
     const g = document.createElement('div'); g.className = 'quick';
@@ -813,6 +836,7 @@ function drawSel(){
 }
 async function saveSel(){ await Store.set('partSel', sel); }
 async function pickPart(code){
+  if(isOff(code)){ toast(OFF_MSG + '：' + (nearActive(code).slice(0, 5).join('、') || '—')); return; }
   const p = M.parts[code];
   if(p){ sel = { vendor: p.v || '', type: typeOf(p) || sel.type }; saveSel(); }
   selEditing = false; selQ = ''; selMore = false; $('selSearch').value = '';
@@ -821,7 +845,8 @@ async function pickPart(code){
 // 新增件號：只差一個字時先問「是不是這個？」；帶入目前的廠商與種類，每桶淨重預設 12，本機立即可用
 async function addNewPart(code){
   if(!code) return;
-  const near = Object.keys(M.parts).filter(k => oneOff(normCode(k), normCode(code))).slice(0, 5);
+  if(isOff(code)){ selQ = code; $('selSearch').value = code; drawSel(); return; }   // 停用的件號不新增，改顯示相近的啟用件號
+  const near = Object.keys(M.parts).filter(k => M.parts[k].on !== false && oneOff(normCode(k), normCode(code))).slice(0, 5);
   if(near.length){
     const r = await askDidYouMean(code, near);
     if(r === null) return;
@@ -960,6 +985,7 @@ async function chooseSubPart(type){
     selected: [f[key] || NONE], allowNew: true, newLabel: `新${type}件號 New`, placeholder: '輸入件號搜尋 Search part' });
   if(!r) return;
   const v = r[0] === NONE ? '' : r[0].trim().toUpperCase();
+  if(v && isOff(v)){ toast(OFF_MSG + '：' + (nearActive(v, type).slice(0, 5).join('、') || '—')); return chooseSubPart(type); }
   if(v) await addLocal('part', v, { v: '', type });
   f[key] = v; auto.delete(key); drawSubParts();
 }
@@ -1090,6 +1116,7 @@ $('btnClear').onclick = () => { f = fresh(); auto = new Set(['temp']); touched =
 $('btnCopy').onclick = () => {
   const last = [...records].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   if(!last){ toast('還沒有可複製的紀錄 No record to copy'); return; }
+  if(isOff(last.part)){ toast(`上一筆的件號 ${last.part} 已停用，請重新選擇件號 Last part is disabled — select a part`); return; }
   f = fresh();
   Object.assign(f, {part:last.part, vendor:last.vendor, lot:last.lot, main:last.main, solv:last.solv, hard:last.hard, adj:last.adj,
     models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2,
@@ -1367,7 +1394,8 @@ $('btnHelp').onclick = () => {
       <li>選廠商、種類，再點件號（可輸入件號任何一段或顏色搜尋）。批號、桶號、顏色、車型會依上一筆自動帶入（紫色斜體），可修改；用完一桶按「換下一桶」。<span class="en">Pick vendor and type, then tap a part (search by any part of the number or by color). Lot, drum, color and models are filled from the last entry (purple italic) and can be changed. Tap "Next drum" when a drum is finished.</span></li>
       <li>輸入主劑（可點快捷重量），溶劑與硬化劑依標準比例自動算出；有加調整劑再展開「＋調整劑」。<span class="en">Enter the base weight (or tap a quick weight); solvent and hardener are calculated by the standard ratio. Open "Additives" only if you added any.</span></li>
       <li>溶劑種類是選填：同一個件號會帶入上次選的種類（紫色斜體），上次沒選就不帶入；不會沿用別的件號。沒選時，「異常規則」中指定溶劑種類的規則不檢查，全部適用的規則照常檢查。<span class="en">Solvent type is optional. The type last chosen for the same part is filled in (purple italic); nothing is filled if none was chosen, and other parts' choices are never used. When left blank, rules for a specific solvent type are skipped; rules for all types still apply.</span></li>
-      <li>已選的按鈕（溶劑種類、阻抗值、主劑快捷重量、異常原因）再點一次就取消。必填欄位取消後，儲存時會提示「還缺」。<span class="en">Tap a selected button (solvent type, resistance, quick weight, reason) again to clear it. If a required field is cleared, Save will show what is missing.</span></li>      <li>實測粘度、阻抗值（不會自動帶入），每天第一筆確認塗料溫度，選車型、顏色後按「儲存這筆」。超出標準時須選異常原因。<span class="en">Measure viscosity and resistance (never auto-filled), confirm paint temperature for the first entry of the day, pick models and color, then tap "Save". If a value is out of standard, choose a reason.</span></li>
+      <li>已選的按鈕（溶劑種類、阻抗值、主劑快捷重量、異常原因）再點一次就取消。必填欄位取消後，儲存時會提示「還缺」。<span class="en">Tap a selected button (solvent type, resistance, quick weight, reason) again to clear it. If a required field is cleared, Save will show what is missing.</span></li>
+      <li>「塗料主檔」啟用為 N 的件號不會出現在清單與搜尋；輸入停用的件號會提示「此件號已停用，是不是這個？」並列出相近的啟用件號。平板上停用前存的未上傳紀錄照常上傳。<span class="en">Parts disabled in the master sheet are hidden from the list and search. Typing one shows "This part is disabled. Did you mean" with similar active parts. Pending records saved before a part was disabled still upload normally.</span></li>      <li>實測粘度、阻抗值（不會自動帶入），每天第一筆確認塗料溫度，選車型、顏色後按「儲存這筆」。超出標準時須選異常原因。<span class="en">Measure viscosity and resistance (never auto-filled), confirm paint temperature for the first entry of the day, pick models and color, then tap "Save". If a value is out of standard, choose a reason.</span></li>
       <li>沒有網路也能記錄，資料存在平板上。回到有網路的地方按「上傳」，會上傳紀錄並更新主檔、員工名單與異常規則。<span class="en">Works offline; records stay on this tablet. When online, tap "Upload" to send records and refresh master data, roster and rules.</span></li>
     </ol></div></div>`;
   document.body.appendChild(ov);
