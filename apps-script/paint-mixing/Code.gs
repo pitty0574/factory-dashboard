@@ -21,7 +21,9 @@
  *
  * ── API ───────────────────────────────────────────────────
  * GET  ?action=master → {ok, needsSeed, serverTime, parts:[…], lots:[…], options:{vendors, models, colors, solvents},
- *                         stock:[{part, lot, total, kg, drums:{桶號:累計KG}, maxDrum, unopened, remainKg, lastDate}],
+ *                         lots:[{part, lot, total:數字或 null, unknown:總桶數為「不清楚」, status}],
+ *                         stock:[{part, lot, total:數字或 null, totalText, kg, drums:{桶號:累計KG}, drumLast:{桶號:最後使用時間},
+ *                                 opened, openedN, openedKg, lastDate}],
  *                         rules:[{part, solvent, item, lo, hi, msg, en, row}], ruleErrors:['第 N 列：…']}
  * GET  （其他）       → {ok:true, message}，用來確認網址可用
  * POST body（JSON 字串；前端不帶 Content-Type，瀏覽器以 text/plain 送出，避開 CORS preflight）：
@@ -42,8 +44,11 @@
  *
  * 桶號：「調漆紀錄」桶號欄只存第幾桶，多桶用「、」連接（例 3、4），總桶數另存在最右邊的「總桶數」欄；
  *       第一版的舊資料（例 012/013）不改，彙總時以「桶號明細」逐桶計算。單桶且沒填該桶用量時，該桶用量＝主劑用量。
- * 剩餘量（以件號查塗料主檔的每桶淨重）：未開桶數＝總桶數－已使用的最大桶號；目前這桶剩餘＝每桶淨重－該桶累計用量（最低 0）；
- *       該批剩餘KG＝未開桶數×每桶淨重＋目前這桶剩餘。沒有每桶淨重時剩餘KG 留白。
+ *       桶子沒有標籤時桶號存文字「無標示」，總桶數不知道時存文字「不清楚」（不存成 0 或空白）；這兩種不列入剩餘量與桶序分析。
+ *       塗料廠不照桶號順序出貨、庫房也不照順序領，跳號是正常的，總桶數也不代表廠內庫存，所以不算未開桶數。
+ * 剩餘量（以件號查塗料主檔的每桶淨重）：只算已開封的桶，每桶剩餘＝每桶淨重－該桶累計用量（最低 0）；
+ *       已開桶剩餘KG＝已開封各桶剩餘的合計。沒有每桶淨重時留白。
+ * 總桶數：批號主檔的總桶數空白時由平板補上；原本是「不清楚」、之後平板填了數字時改成該數字；其他已填的值不覆蓋。
  * 種類：「塗料主檔」最右邊的「種類」欄（底漆／面漆／金油／溶劑／硬化劑）。既有件號的空白種類只依規則自動填一次
  *       （Script Property 記錄），規則判斷不了的留白並標黃色由你填；之後不再自動覆蓋。
  *       平板新增的件號帶入當時選的種類，每桶淨重預設 12。
@@ -159,16 +164,18 @@ var OPTION_KEYS = [['廠商', 'vendors'], ['車型', 'models'], ['顏色', 'colo
 var OPTION_FIELDS = OPTION_KEYS.map(function (o) { return [o[0], o[1], 'text']; });
 var DEFAULT_SOLVENTS = ['冬季型', '夏季型'];
 
-// 批號庫存：由程式依「桶號明細」重算後整頁覆寫（請勿手動修改）
+// 批號庫存：由程式依「桶號明細」重算後整頁覆寫（請勿手動修改；表頭與這裡不同時整頁改寫成這個表頭）
 var STOCK_FIELDS = [
   ['件號', 'part', 'text'],
   ['批號', 'lot', 'text'],
-  ['總桶數', 'total', 'num'],
-  ['使用中桶號', 'maxDrum', 'num'],
-  ['未開桶數', 'unopened', 'num'],
-  ['剩餘KG', 'remainKg', 'num'],
+  ['總桶數', 'totalText', 'num'],         // 數字，或文字「不清楚」
+  ['已開桶號', 'opened', 'text'],         // 依桶號排序，用「、」連接
+  ['已開桶數', 'openedN', 'num'],
+  ['已開桶剩餘KG', 'openedKg', 'num'],
   ['最後使用日', 'lastDate', 'text']
 ];
+
+var UNKNOWN_TOTAL = '不清楚';   // 不知道總桶數（桶號沒有標籤時平板送「無標示」，以文字原樣存入）
 
 // 異常規則：下限／上限以文字讀取，才能分辨「空白」與「填錯」
 var RULE_FIELDS = [
@@ -209,7 +216,7 @@ function setupSheets() {
   ensureSheet_(ss, SHEET_PARTS, PART_FIELDS);
   ensureSheet_(ss, SHEET_LOTS, LOT_FIELDS);
   ensureSheet_(ss, SHEET_OPTIONS, OPTION_FIELDS);
-  ensureSheet_(ss, SHEET_STOCK, STOCK_FIELDS);
+  ensureStockSheet_(ss);
   ensureRules_(ss);
   fillPartTypesOnce_(ss);
 }
@@ -422,8 +429,10 @@ function getMaster_() {
       colors: splitList_(p.colors), models: splitList_(p.models), on: !isNo_(p.on), type: validType_(p.type)
     };
   });
-  var lots = readTable_(ss, SHEET_LOTS, LOT_FIELDS).filter(function (l) { return l.part && l.lot; }).map(function (l) {
-    return { part: l.part, lot: l.lot, total: l.total, status: l.status };
+  // total 維持數字或 null（舊版平板照常使用），「不清楚」另用 unknown 標示
+  var lots = readTable_(ss, SHEET_LOTS, asText_(LOT_FIELDS, 'total')).filter(function (l) { return l.part && l.lot; }).map(function (l) {
+    var t = totalVal_(l.total);
+    return { part: l.part, lot: l.lot, total: typeof t === 'number' ? t : null, unknown: t === UNKNOWN_TOTAL, status: l.status };
   });
   var options = readOptions_(ss);
   var rules = readRules_(ss);
@@ -537,30 +546,31 @@ function addMaster_(items) {
     added.parts = newParts.length;
   }
 
-  // lots：新批號；totals：既有批號在平板上輸入的總桶數（Sheet 上該格空白才填，有值就不動）
+  // lots：新批號；totals：既有批號在平板上輸入的總桶數（數字或「不清楚」）。
+  // Sheet 上該格空白才填；原本是「不清楚」、這次是數字時改成數字；其他已填的值不動
   var lotItems = (Array.isArray(items.lots) ? items.lots : []).concat(Array.isArray(items.totals) ? items.totals : []);
   added.totals = 0;
   if (lotItems.length) {
     var ls = ensureSheet_(ss, SHEET_LOTS, LOT_FIELDS);
     var rowOf = {}, totalOf = {};
-    readTable_(ss, SHEET_LOTS, LOT_FIELDS).forEach(function (l, i) {
+    readTable_(ss, SHEET_LOTS, asText_(LOT_FIELDS, 'total')).forEach(function (l, i) {
       var k = lotKey_(l.part, l.lot);
       if (l.part && l.lot && !(k in rowOf)) { rowOf[k] = i + 2; totalOf[k] = l.total; }
     });
     var newLots = [], fresh = {};
     lotItems.forEach(function (it) {
-      var part = str_(it && it.part), lot = str_(it && it.lot), total = posInt_(it && it.total);
+      var part = str_(it && it.part), lot = str_(it && it.lot), total = totalVal_(it && it.total);
       if (!part || !lot) return;
       var k = lotKey_(part, lot);
-      if (fresh[k]) { if (total && !fresh[k].total) fresh[k].total = total; return; }
+      if (fresh[k]) { if (total != null && canSetTotal_(fresh[k].total, total)) fresh[k].total = total; return; }
       if (k in rowOf) {
-        if (total && totalOf[k] == null) {
+        if (total != null && canSetTotal_(totalOf[k], total)) {
           var cell = ls.sheet.getRange(rowOf[k], ls.map['總桶數']);
-          if (str_(cell.getDisplayValue()) === '') { cell.setValue(total); totalOf[k] = total; added.totals++; }
+          if (canSetTotal_(cell.getDisplayValue(), total)) { cell.setValue(total); totalOf[k] = String(total); added.totals++; }
         }
         return;
       }
-      fresh[k] = { part: part, lot: lot, total: total || '', status: '使用中', src: SOURCE_FIELD, added: today };
+      fresh[k] = { part: part, lot: lot, total: total == null ? '' : total, status: '使用中', src: SOURCE_FIELD, added: today };
       newLots.push(fresh[k]);
     });
     if (newLots.length) appendRows_(ls, LOT_FIELDS, newLots);
@@ -664,38 +674,45 @@ function fillPartTypesOnce_(ss) {
  * ============================================================ */
 
 // 依「桶號明細」逐桶彙總各件號＋批號的用量（已上傳的紀錄都在這裡，同一筆不會算兩次）
+// 只看已開封的桶：每桶累計用量、最後使用時間；「無標示」與非數字的舊桶號不列入剩餘量
 function computeStock_(ss) {
   var recs = {};
   readTable_(ss, SHEET_MIX, [['紀錄ID', 'id', 'text'], ['塗料件號', 'part', 'text'], ['塗料批號', 'lot', 'text'],
-    ['主劑用量(KG)', 'main', 'num'], ['總桶數', 'total', 'num']]).forEach(function (r) { if (r.id) recs[r.id] = r; });
-  var drumRows = readTable_(ss, SHEET_DRUM, DRUM_FIELDS).filter(function (d) { return d.id; });
+    ['主劑用量(KG)', 'main', 'num'], ['總桶數', 'total', 'text'], ['日期', 'date', 'text'], ['調漆時間', 'time', 'text'],
+    ['建立時間', 'createdAt', 'text']]).forEach(function (r) { if (r.id) recs[r.id] = r; });
+  var drumRows = readTable_(ss, SHEET_DRUM, asText_(DRUM_FIELDS, 'total')).filter(function (d) { return d.id; });
   var drumCount = {};
   drumRows.forEach(function (d) { drumCount[d.id] = (drumCount[d.id] || 0) + 1; });
 
   var kgOf = {};
   readTable_(ss, SHEET_PARTS, PART_FIELDS).forEach(function (p) { if (p.part && !(p.part.toUpperCase() in kgOf)) kgOf[p.part.toUpperCase()] = p.kg; });
   var lotTotal = {};
-  readTable_(ss, SHEET_LOTS, LOT_FIELDS).forEach(function (l) {
+  readTable_(ss, SHEET_LOTS, asText_(LOT_FIELDS, 'total')).forEach(function (l) {
     var k = lotKey_(l.part, l.lot);
-    if (l.part && l.lot && !(k in lotTotal)) lotTotal[k] = { part: l.part, lot: l.lot, total: l.total };
+    if (l.part && l.lot && !(k in lotTotal)) lotTotal[k] = { part: l.part, lot: l.lot, total: totalVal_(l.total) };
   });
 
   var map = {};
   var entry = function (part, lot) {
     var k = lotKey_(part, lot);
-    return map[k] || (map[k] = { part: part, lot: lot, drums: {}, recTotal: null, lastDate: '' });
+    return map[k] || (map[k] = { part: part, lot: lot, drums: {}, last: {}, recTotal: null, recAt: '', lastDate: '' });
   };
   drumRows.forEach(function (d) {
     var rec = recs[d.id] || {};
     var part = d.part || rec.part, lot = d.lot || rec.lot;
+    if (!part || !lot) return;
+    var date = d.date || rec.date || '';
+    var at = rec.createdAt || (date + ' ' + (rec.time || '')).trim();   // 最後使用時間：建立時間，沒有就用日期＋調漆時間
+    var e = entry(part, lot);
+    if (date > e.lastDate) e.lastDate = date;
+    var t = totalVal_(d.total !== '' ? d.total : rec.total);
+    if (t != null && at >= e.recAt) { e.recTotal = t; e.recAt = at; }
     var no = str_(d.no);
-    if (!part || !lot || !/^\d+$/.test(no)) return;   // 非數字的舊桶號不列入剩餘量
+    if (!/^\d+$/.test(no)) return;   // 無標示、非數字的舊桶號
     var n = String(Number(no));
     var qty = d.qty != null ? d.qty : (drumCount[d.id] === 1 && rec.main != null ? rec.main : 0);
-    var e = entry(part, lot);
     e.drums[n] = round3_((e.drums[n] || 0) + qty);
-    var t = d.total != null ? d.total : rec.total;
-    if (d.date >= e.lastDate) { e.lastDate = d.date; if (t != null) e.recTotal = t; }
+    if (!e.last[n] || at > e.last[n]) e.last[n] = at;
   });
   Object.keys(lotTotal).forEach(function (k) { if (lotTotal[k].total != null) entry(lotTotal[k].part, lotTotal[k].lot); });
 
@@ -703,20 +720,24 @@ function computeStock_(ss) {
     var e = map[k];
     var total = lotTotal[k] && lotTotal[k].total != null ? lotTotal[k].total : e.recTotal;
     var kg = kgOf[e.part.toUpperCase()];
-    var calc = remaining_(e.drums, total, kg);
-    return { part: e.part, lot: e.lot, total: total, kg: kg == null ? null : kg, drums: e.drums,
-      maxDrum: calc.maxDrum, unopened: calc.unopened, remainKg: calc.remainKg, lastDate: e.lastDate };
+    var opened = Object.keys(e.drums).map(Number).sort(function (a, b) { return a - b; });
+    var openedKg = kg == null ? null : round3_(opened.reduce(function (s, n) { return s + Math.max(0, kg - e.drums[String(n)]); }, 0));
+    return { part: e.part, lot: e.lot, total: typeof total === 'number' ? total : null, totalText: total == null ? '' : String(total),
+      kg: kg == null ? null : kg, drums: e.drums, drumLast: e.last,
+      opened: opened.join(LIST_SEP), openedN: opened.length, openedKg: openedKg, lastDate: e.lastDate };
   }).sort(function (a, b) { return a.lastDate < b.lastDate ? 1 : a.lastDate > b.lastDate ? -1 : 0; });
 }
 
-// 與前端相同的剩餘量公式
-function remaining_(drums, total, kg) {
-  var maxDrum = 0;
-  Object.keys(drums).forEach(function (n) { maxDrum = Math.max(maxDrum, Number(n)); });
-  var unopened = total == null ? null : Math.max(0, total - maxDrum);
-  var current = kg == null ? null : (maxDrum ? Math.max(0, kg - (drums[String(maxDrum)] || 0)) : 0);
-  var remainKg = unopened == null || kg == null ? null : round3_(unopened * kg + current);
-  return { maxDrum: maxDrum || null, unopened: unopened, remainKg: remainKg };
+// 「批號庫存」表頭與 STOCK_FIELDS 不同（舊版的使用中桶號／未開桶數…）→ 整頁清掉改寫表頭；此分頁只由程式產生
+function ensureStockSheet_(ss) {
+  var sh = ss.getSheetByName(SHEET_STOCK);
+  if (sh) {
+    var lastRow = sh.getLastRow(), lastCol = sh.getLastColumn();
+    var head = lastCol ? sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(str_) : [];
+    var want = STOCK_FIELDS.map(function (f) { return f[0]; });
+    if (lastCol && head.join('|') !== want.join('|')) sh.getRange(1, 1, lastRow, lastCol).clearContent();
+  }
+  return ensureSheet_(ss, SHEET_STOCK, STOCK_FIELDS);
 }
 
 // 重算並整頁覆寫「批號庫存」（呼叫端已持有 ScriptLock）
@@ -726,7 +747,7 @@ function updateStock_() {
   ensureSheet_(ss, SHEET_MIX, MIX_FIELDS);
   ensureSheet_(ss, SHEET_DRUM, DRUM_FIELDS);
   fillPartTypesOnce_(ss);
-  var st = ensureSheet_(ss, SHEET_STOCK, STOCK_FIELDS);
+  var st = ensureStockSheet_(ss);
   var rows = computeStock_(ss);
   var lastRow = st.sheet.getLastRow(), lastCol = st.sheet.getLastColumn();
   if (lastRow > 1 && lastCol) st.sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
@@ -877,6 +898,23 @@ function round3_(x) { return Math.round(x * 1000) / 1000; }
 function posInt_(v) {
   var n = Number(str_(v));
   return isFinite(n) && n > 0 && Math.floor(n) === n ? n : null;
+}
+
+// 總桶數：正整數 → 數字；「不清楚」→ 文字；其他 → null
+function totalVal_(v) {
+  if (str_(v) === UNKNOWN_TOTAL) return UNKNOWN_TOTAL;
+  return posInt_(v);
+}
+
+// Sheet 上的總桶數（顯示值）可以改成 next：空白，或原本「不清楚」而這次是數字
+function canSetTotal_(cur, next) {
+  cur = str_(cur);
+  return cur === '' || (cur === UNKNOWN_TOTAL && typeof next === 'number');
+}
+
+// 讀取用：把指定 key 的欄位改成文字讀（才看得到「不清楚」），寫入仍用原本的定義
+function asText_(fields, key) {
+  return fields.map(function (f) { return f[1] === key ? [f[0], f[1], 'text'] : f; });
 }
 
 function splitList_(v) {
