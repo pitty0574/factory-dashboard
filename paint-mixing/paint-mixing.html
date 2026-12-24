@@ -81,16 +81,19 @@ input.fld{display:block}
   border:1.5px solid var(--line);border-radius:12px;background:var(--bg);min-height:52px}
 .hint{font-size:16px;color:var(--ink2);margin-top:4px;min-height:22px}
 .hint.warn{color:var(--warn);font-weight:600}
-.drum{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;align-items:center}
+.drum{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center}
 .drum .lbl{font-size:18px;color:var(--ink2);white-space:nowrap}
 .drum .fld{width:auto}
-.drum{gap:6px}
-.drum .fld.no,.drum .fld.tot{width:72px;text-align:center;padding:8px 6px}
+.drum .fld.no{flex:1 1 180px;width:180px;min-width:0}  /* 明確寬度：輸入框預設寬度會把手機畫面撐出水平捲軸 */
+.drum .fld.no::placeholder{font-size:15px}
+.drum .fld.tot{width:72px;text-align:center;padding:8px 6px}
+.drum .fld.qty{width:130px}
+.drum .chip{font-size:17px;padding:0 12px;min-width:0}
 .drum .btns .btn{padding:0 10px;min-height:52px}
-#drums{container-type:inline-size}
-@container (max-width:520px){.drum .btns{flex-direction:column;gap:6px}.drum .btns .btn{min-height:44px}}  /* 平板直放兩欄時，按鈕直排以維持一行 */
-.drum .fld.qty{width:150px}
 .drum .btns{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.opened{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
+.opened .lbl{font-size:16px;color:var(--ink2)}
+.opened .chip{font-size:17px;min-height:48px;padding:0 14px}
 .fld.sub{min-height:48px;font-size:17px;margin-top:6px}
 .top{gap:8px}
 .top .btn.small{padding:0 12px}
@@ -220,8 +223,9 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
     </div>
 
     <div style="margin-bottom:12px">
-      <label class="f">② 桶號／總桶數 <span class="en">Drum No. / Total drums</span></label>
+      <label class="f">② 桶號／總桶數 <span class="en">Drum No. / Total drums</span> <span class="req">*</span></label>
       <div id="drums"></div>
+      <div class="opened" id="openedDrums"></div>
       <div class="stock" id="stockHint"></div>
       <div class="hint warn" id="drumWarn"></div>
     </div>
@@ -348,7 +352,8 @@ const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
 // 溶劑種類（選填）：記住每個塗料件號上次的選擇（kv 'solventByPart'，件號大寫為 key；'' 表示上次沒選），不沿用上一筆
 let solvByPart = {};
-const fresh = () => ({ time: nowHM(), temp: lastTemp, vendor: '', lot: '', part: '', drums: [{no:'',qty:''}], total: '',
+// split：主劑超過這桶剩餘量時自動加的第二列（rebalance）
+const fresh = () => ({ time: nowHM(), temp: lastTemp, vendor: '', lot: '', part: '', drums: [{no:'',qty:''}], total: '', split: false,
   main:'', solv:'', hard:'', adj:'', visc:'', imp:'', models:[], esd:false, color:'', gun1:'', gun2:'',
   solvent: '', hb:'', lb:'', adjNote:'', solvPart:'', hardPart:'' });
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
@@ -406,10 +411,10 @@ function masterFromServer(j){
     parts[p.part] = { v: p.vendor || '', rs: p.rs, rh: p.rh, vr, kg: p.kg, col: p.colors || [], models: p.models || [], on: p.on !== false,
       type: ALL_TYPES.includes(p.type) ? p.type : '' };
   });
-  j.lots.forEach(l => { (lots[l.part] = lots[l.part] || []).push({ lot: l.lot, total: l.total, status: l.status || '' }); });
+  j.lots.forEach(l => { (lots[l.part] = lots[l.part] || []).push({ lot: l.lot, total: l.unknown ? UNKNOWN : l.total, status: l.status || '' }); });
   const o = j.options || {};
   const stock = {};
-  (j.stock || []).forEach(x => { stock[lotKeyC(x.part, x.lot)] = { total: x.total, drums: x.drums || {}, lastDate: x.lastDate || '' }; });
+  (j.stock || []).forEach(x => { stock[lotKeyC(x.part, x.lot)] = { total: x.totalText === UNKNOWN ? UNKNOWN : x.total, drums: x.drums || {}, last: x.drumLast || {}, lastDate: x.lastDate || '' }; });
   return { parts, lots, vendors: o.vendors || [], models: o.models || [], colors: o.colors || [],
     solvents: (o.solvents && o.solvents.length) ? o.solvents : ['冬季型', '夏季型'],
     stock: Array.isArray(j.stock) ? stock : null, rules: j.rules || [], ruleErrors: j.ruleErrors || [] };
@@ -454,18 +459,25 @@ function pruneLocal(){
   const d = SM.data;
   Object.keys(LM.parts).forEach(code => { if(Object.keys(d.parts).some(k => same(k, code))) delete LM.parts[code]; });
   LM.lots = LM.lots.filter(({ part, lot }) => !(d.lots[part] || []).some(x => same(x.lot, lot)));
-  LM.totals = LM.totals.filter(({ part, lot }) => !(d.lots[part] || []).some(x => same(x.lot, lot) && x.total != null));
+  // 主檔已有數字，或主檔與平板都是「不清楚」→ 不用再送
+  LM.totals = LM.totals.filter(({ part, lot, total }) => !(d.lots[part] || []).some(x => same(x.lot, lot) && (typeof x.total === 'number' || (x.total === UNKNOWN && total === UNKNOWN))));
   ['vendors', 'models', 'colors'].forEach(k => { LM[k] = LM[k].filter(v => !d[k].some(x => same(x, v))); });
 }
 /* ---------- 桶號與剩餘量 ----------
+ * 記錄桶號是為了品質追溯（問題是否集中在同批的前幾桶或最後幾桶）。塗料廠不照桶號順序出貨、庫房也不照順序領，
+ * 跳號是正常的，總桶數也不代表廠內庫存，所以不提示跳號、不算未開桶數，也不自動帶第 1 桶或＋1。
  * 用量來源：下載的「批號庫存」彙總（Sheet 上已上傳的紀錄）＋平板上「還沒算進彙總」的紀錄
  *   （未上傳，或在上次下載之後才上傳成功的）；同一筆不會同時算在兩邊
- * 未開桶數＝總桶數－已使用的最大桶號；目前這桶剩餘＝每桶淨重－該桶累計用量（最低 0）；
- * 該批剩餘KG＝未開桶數×每桶淨重＋目前這桶剩餘；每桶淨重一律以件號查塗料主檔，空白時只算桶數
+ * 剩餘量只算選定的那一桶：每桶淨重－該桶累計用量（最低 0）；每桶淨重一律以件號查塗料主檔
+ * 桶子沒有標籤存「無標示」、不知道總桶數存「不清楚」（文字，不是 0 或空白）
  */
+const NO_LABEL = '無標示', UNKNOWN = '不清楚';
 const lotKeyC = (part, lot) => String(part ?? '').trim().toUpperCase() + '\u0001' + String(lot ?? '').trim().toUpperCase();
-const drumNo = v => { const t = String(v ?? '').trim(); return /^\d+$/.test(t) ? Number(t) : null; };
-// 一筆紀錄各桶用量 [[桶號, KG]]；單桶沒填用量時＝主劑用量
+const drumNo = v => { const t = String(v ?? '').trim(); return /^\d+$/.test(t) && Number(t) > 0 ? Number(t) : null; };
+// 總桶數：正整數 → 數字；「不清楚」→ 文字；其他 → null
+const totalOf = v => { const t = String(v ?? '').trim(); return t === UNKNOWN ? UNKNOWN : drumNo(t); };
+const drumOk = d => !!drumNo(d.no) || d.no === NO_LABEL;
+// 一筆紀錄各桶用量 [[桶號, KG]]；單桶沒填用量時＝主劑用量；無標示不列入
 function recDrumUsage(r){
   const ds = (r.drums || []).filter(d => String(d.no ?? '').trim() !== '');
   return ds.map(d => [drumNo(d.no), num(d.qty) ?? (ds.length === 1 ? (num(r.main) ?? 0) : 0)]).filter(([n]) => n);
@@ -475,75 +487,114 @@ function countedInSummary(r){
   const t = Date.parse(r.synced_at || '');
   return !isNaN(t) && t <= SM.at;
 }
-function lotTotal(part, lot){
+// 批號主檔上的總桶數（數字、「不清楚」或 null）
+function masterTotal(part, lot){
   const m = (M.lots[part] || []).find(x => same(x.lot, lot));
-  if(m && m.total != null) return m.total;
+  return m && m.total != null ? m.total : null;
+}
+// 這個批號目前的總桶數：主檔的數字 → 平板上填過的 → 主檔的「不清楚」→ 批號庫存 → 平板上最後一筆
+function lotTotal(part, lot){
+  const mt = masterTotal(part, lot);
+  if(typeof mt === 'number') return mt;
   const t = LM.totals.find(x => same(x.part, part) && same(x.lot, lot));
-  if(t) return t.total;
+  if(t && totalOf(t.total) != null) return totalOf(t.total);
+  if(mt === UNKNOWN) return UNKNOWN;
   const st = SM && SM.data.stock && SM.data.stock[lotKeyC(part, lot)];
   if(st && st.total != null) return st.total;
-  const last = records.filter(r => same(r.part, part) && same(r.lot, lot) && num(r.total_drums)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  return last ? num(last.total_drums) : null;
+  const last = records.filter(r => same(r.part, part) && same(r.lot, lot) && totalOf(r.total_drums) != null).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return last ? totalOf(last.total_drums) : null;
 }
+// 各桶累計用量 drums{桶號:KG}、最後使用時間 last{桶號:ms}、每桶淨重 kg；extra＝還沒存檔的這一筆
 function stockInfo(part, lot, extra){
   const st = SM && SM.data.stock && SM.data.stock[lotKeyC(part, lot)];
-  const drums = { ...(st ? st.drums : {}) };
+  const drums = { ...(st ? st.drums : {}) }, last = {};
+  Object.entries((st && st.last) || {}).forEach(([n, t]) => { const ms = Date.parse(String(t).replace(' ', 'T')); if(!isNaN(ms)) last[n] = ms; });
   const add = r => recDrumUsage(r).forEach(([n, kg]) => { drums[n] = r3((drums[n] || 0) + kg); });
-  records.filter(r => same(r.part, part) && same(r.lot, lot) && !countedInSummary(r)).forEach(add);
+  records.filter(r => same(r.part, part) && same(r.lot, lot)).forEach(r => {
+    if(!countedInSummary(r)) add(r);
+    // 最後使用時間：平板上的紀錄（含已算進彙總的）用毫秒，比 Sheet 的「建立時間」（到秒）精確
+    const at = Date.parse(r.created_at); if(!isNaN(at)) recDrumUsage(r).forEach(([n]) => { if(!(last[n] >= at)) last[n] = at; });
+  });
   if(extra) add(extra);
-  const total = extra && num(extra.total_drums) ? num(extra.total_drums) : lotTotal(part, lot);
   const p = M.parts[part] || Object.entries(M.parts).find(([k]) => same(k, part))?.[1];
   const kg = p && p.kg != null && p.kg > 0 ? p.kg : null;
-  const maxDrum = Math.max(0, ...Object.keys(drums).map(Number));
-  const unopened = total != null ? Math.max(0, total - maxDrum) : null;
-  const current = kg != null ? (maxDrum ? Math.max(0, kg - (drums[maxDrum] || 0)) : 0) : null;
-  const remainKg = unopened != null && kg != null ? r3(unopened * kg + current) : null;
-  return { drums, total, kg, maxDrum, unopened, current, remainKg };
+  return { drums, last, kg };
 }
-function stockText(i){
-  if(i.total == null) return '尚未設定總桶數 <span class="en">Total drums not set</span>';
-  if(i.kg == null) return `本批剩 ${i.unopened} 桶未開 <span class="en">${i.unopened} unopened drums</span><br><span class="sub">每桶淨重尚未設定，無法估算 KG <span class="en">Net weight per drum not set</span></span>`;
-  return `本批剩 ${i.unopened} 桶未開，約 ${i.remainKg} KG <span class="en">${i.unopened} unopened drums, ≈${i.remainKg} KG left</span>`;
+const drumRemain = (i, n) => i.kg == null ? null : Math.max(0, r3(i.kg - (i.drums[n] || 0)));
+// 已開封、還有剩餘的桶：最後使用時間新的排前面，最多 3 個（沒有每桶淨重時剩餘未知，照樣列出）
+function openedDrums(part, lot){
+  const i = stockInfo(part, lot);
+  return Object.keys(i.drums).map(Number).filter(n => n > 0).map(n => ({ n, rem: drumRemain(i, n), at: i.last[n] || 0 }))
+    .filter(d => d.rem === null || d.rem > 1e-9).sort((a, b) => b.at - a.at || b.n - a.n).slice(0, 3);
 }
-// 桶號大於總桶數、跳號、累計用量超過每桶淨重 → 提示（仍可儲存）
-function drumWarnings(i, drums, main){
-  const w = [], multi = drums.length > 1, nums = drums.map(d => drumNo(d.no)).filter(Boolean);
+// 只保留兩種提示（頁面內文字，仍可儲存）：桶號大於總桶數、該桶累計用量超過每桶淨重
+function drumWarnings(i, drums, total){
+  const w = [], tot = typeof total === 'number' ? total : null;
   drums.forEach(d => {
     const n = drumNo(d.no); if(!n) return;
-    const qty = multi ? (num(d.qty) ?? 0) : (num(main) ?? 0);
-    if(i.total != null && n > i.total) w.push(`第 ${n} 桶大於總桶數 ${i.total} <span class="en">Drum ${n} exceeds total ${i.total}</span>`);
-    if(n > i.maxDrum + 1 && !nums.includes(n - 1)) w.push(i.maxDrum
-      ? `跳號：目前用到第 ${i.maxDrum} 桶 <span class="en">Skipped drums (last used: ${i.maxDrum})</span>`
-      : `跳號：此批號還沒用過，通常從第 1 桶開始 <span class="en">New lot — usually starts at drum 1</span>`);
-    const sum = r3((i.drums[n] || 0) + qty);
-    if(i.kg != null && sum > i.kg + 1e-9) w.push(`第 ${n} 桶累計 ${sum} KG，超過每桶淨重 ${i.kg} KG <span class="en">Drum ${n} total ${sum} KG exceeds ${i.kg} KG</span>`);
+    if(tot != null && n > tot) w.push(`第 ${n} 桶大於總桶數 ${tot}，請確認桶號與總桶數 <span class="en">Drum ${n} is greater than the total (${tot}) — please check</span>`);
+    const sum = r3((i.drums[n] || 0) + (num(d.qty) ?? 0));
+    if(i.kg != null && sum > i.kg + 1e-9) w.push(`第 ${n} 桶累計 ${sum} KG，超過每桶淨重 ${i.kg} KG <span class="en">Drum ${n} total ${sum} KG exceeds ${i.kg} KG per drum</span>`);
   });
   return [...new Set(w)];
 }
-// 選定批號後：總桶數自動帶入，桶號帶入目前使用中的桶（還沒用過就是第 1 桶）
+// 選定批號後：總桶數自動帶入；已開封還有剩的桶只有一個時自動帶入（紫色斜體），其他情況桶號留空由人員輸入
 function setLotDefaults(){
+  f.split = false;
+  auto.delete('drums'); auto.delete('total');
   if(!f.part || !f.lot){ f.total = ''; f.drums = [{ no: '', qty: '' }]; return; }
-  const i = stockInfo(f.part, f.lot);
-  f.total = i.total != null ? String(i.total) : '';
-  f.drums = [{ no: String(i.maxDrum || 1), qty: '' }];
+  const t = lotTotal(f.part, f.lot);
+  f.total = t != null ? String(t) : '';
+  if(f.total) auto.add('total');
+  const od = openedDrums(f.part, f.lot);
+  f.drums = [{ no: od.length === 1 ? String(od[0].n) : '', qty: '' }];
+  if(od.length === 1) auto.add('drums');
+  rebalance();
+}
+// 主劑超過這桶剩餘量：這桶帶入剩餘的量，自動加一列新桶帶入不足的量（新桶桶號由人員輸入）；主劑改小時收回
+function rebalance(){
+  if(f.drums.length > 1 && !f.split) return;   // 人員自己加的多桶不動
+  const d0 = f.drums[0], n = drumNo(d0.no), m = num(f.main);
+  const rem = n && f.part && f.lot ? drumRemain(stockInfo(f.part, f.lot), n) : null;
+  if(m === null || rem === null || rem <= 1e-9 || m <= rem + 1e-9){
+    if(f.split){ f.drums = [{ no: d0.no, qty: '' }]; f.split = false; }
+    return;
+  }
+  if(!f.split){ f.drums = [d0, { no: '', qty: '' }]; f.split = true; }
+  d0.qty = String(rem); f.drums[1].qty = String(r3(m - rem));
 }
 function formRecord(){
   const ds = f.drums.filter(d => String(d.no).trim() !== '').map(d => ({ no: String(d.no).trim(), qty: d.qty }));
   if(ds.length === 1) ds[0].qty = f.main;   // 單桶：該桶用量＝主劑用量
   return { part: f.part, lot: f.lot, main: f.main, drums: ds, total_drums: f.total };
 }
+// 桶號下方：已開封的桶（點一下帶入、再點一次取消）、選定各桶的剩餘量、兩種提示
 function drawStock(){
-  const box = $('stockHint'), warn = $('drumWarn');
-  if(!f.part || !f.lot){ box.innerHTML = ''; warn.innerHTML = ''; return; }
-  const now = stockInfo(f.part, f.lot);
-  const fr = formRecord();
-  let html = stockText(now);
-  if(num(f.main) !== null && fr.drums.length){
-    const after = stockInfo(f.part, f.lot, fr);
-    if(after.total != null && after.kg != null) html += `<br><span class="sub">這筆存檔後約 ${after.remainKg} KG <span class="en">After this entry ≈${after.remainKg} KG</span></span>`;
+  const box = $('stockHint'), warn = $('drumWarn'), od = $('openedDrums');
+  if(!f.part || !f.lot){ box.innerHTML = ''; warn.innerHTML = ''; od.innerHTML = ''; return; }
+  const i = stockInfo(f.part, f.lot);
+  const list = openedDrums(f.part, f.lot), cur = drumNo(f.drums[0].no);
+  od.innerHTML = list.length ? '<span class="lbl stk">已開封 <span class="en">Opened</span></span>' : '';
+  list.forEach(d => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (auto.has('drums') && cur === d.n ? ' auto' : ''); b.setAttribute('aria-pressed', cur === d.n);
+    b.innerHTML = d.rem === null ? `第 ${d.n} 桶 <span class="en">Drum ${d.n}</span>` : `第 ${d.n} 桶，剩 ${d.rem} KG <span class="en">Drum ${d.n}, ${d.rem} KG left</span>`;
+    b.onclick = () => { const d0 = f.drums[0]; d0.no = drumNo(d0.no) === d.n ? '' : String(d.n); auto.delete('drums'); rebalance(); drawDrums(); drawAuto(); };
+    od.appendChild(b);
+  });
+  const fr = formRecord(), lines = [];
+  if(fr.drums.some(d => drumNo(d.no))){
+    if(i.kg == null) lines.push('每桶淨重尚未設定，無法計算剩餘量 <span class="en">Net weight per drum not set</span>');
+    else fr.drums.forEach(d => {
+      const n = drumNo(d.no); if(!n) return;
+      const before = drumRemain(i, n), use = num(d.qty), after = use !== null ? Math.max(0, r3(before - use)) : before;
+      lines.push(use !== null && use > 0
+        ? `第 ${n} 桶：剩 ${before} KG，這筆用 ${use} KG 後剩 ${after} KG <span class="en">Drum ${n}: ${before} KG left, ${after} KG after this entry</span>`
+        : `第 ${n} 桶：剩 ${before} KG <span class="en">Drum ${n}: ${before} KG left</span>`);
+    });
   }
-  box.innerHTML = html;
-  warn.innerHTML = drumWarnings({ ...now, total: num(f.total) ?? now.total }, f.drums, f.main).join('<br>');
+  box.innerHTML = lines.join('<br>');
+  warn.innerHTML = drumWarnings(i, fr.drums, totalOf(f.total)).join('<br>');
 }
 
 /* ---------- 異常規則（Sheet「異常規則」下載到平板；指定件號的規則優先於全部適用的規則） ---------- */
@@ -897,7 +948,7 @@ function drawMainChips(){
     b.onclick = () => {
       if(num(f.main) === v){ f.main = ''; if(!touched.solv) f.solv = ''; if(!touched.hard) f.hard = ''; }   // 再點一次取消，建議量一併清掉
       else { f.main = String(v); applyRatio(); }
-      render();
+      rebalance(); render();
     };
     box.appendChild(b);
   });
@@ -911,7 +962,8 @@ function drawAuto(){
   $('tBox').classList.toggle('auto', auto.has('temp'));
   $('tBox').classList.toggle('need', !tempOk());
   $('tOk').hidden = tempOk();
-  $('drums').querySelectorAll('.drum').forEach(d => d.classList.toggle('auto', auto.has('drums')));
+  const r0 = $('drums').querySelector('.drum'); if(r0) r0.classList.toggle('auto', auto.has('drums') && !!drumNo(f.drums[0].no));
+  const tu = $('totUnk'); if(tu) tu.classList.toggle('auto', auto.has('total') && f.total === UNKNOWN);
 }
 function partInfo(){ return (M && M.parts[f.part]) || null; }
 // 件號使用次數：內嵌歷史次數＋平板上的紀錄
@@ -932,35 +984,38 @@ function render(){
   if(f.hb || f.lb || f.adjNote) $('addBox').open = true;
   drawDrums(); drawImp(); drawSolv(); drawHints(); drawSel(); drawMainChips(); drawAuto();
 }
-// 一行：第 [3] 桶 / 共 [17] 桶，右邊「換下一桶」「加一桶」；多桶時其他列顯示總桶數並各填該桶用量
+// 每桶一行：第 [  ] 桶［無標示］，多桶時加該桶用量；最後一行：共 [17] 桶［不清楚］、「換新桶」「加一桶」
+// 重畫時保留游標所在的輸入框（打字中途自動加減一列也不會跳掉）
 function drawDrums(){
-  const box = $('drums'); box.innerHTML = '';
+  const box = $('drums'), act = document.activeElement, keep = act && box.contains(act) ? act.dataset.k : null;
+  box.innerHTML = '';
   const multi = f.drums.length > 1;
   f.drums.forEach((d, i) => {
     const row = document.createElement('div'); row.className = 'drum';
-    const tot = i === 0
-      ? `<input class="fld tot" id="fTotal" inputmode="numeric" autocomplete="off" aria-label="總桶數 Total drums" placeholder="?" value="${esc(f.total)}">`
-      : `<span class="lbl totl">${esc(f.total || '?')}</span>`;
-    row.innerHTML = `<span class="lbl stk">第 <span class="en">No.</span></span><input class="fld no" inputmode="numeric" placeholder="桶號" aria-label="桶號 Drum No. ${i+1}" value="${esc(d.no)}">` +
-      `<span class="lbl stk">桶 / 共 <span class="en">of</span></span>${tot}<span class="lbl stk">桶 <span class="en">drums</span></span>` +
-      (multi ? `<input class="fld qty" inputmode="decimal" placeholder="該桶用量 KG" aria-label="該桶用量 Drum KG" value="${esc(d.qty)}">` : '') +
-      (multi ? `<button class="x" aria-label="移除這桶 Remove drum">✕</button>` : '') +
-      (i === 0 ? `<span class="btns"><button class="btn small" id="nextDrum"><span class="stk">換下一桶 <span class="en">Next drum</span></span></button>
-        <button class="btn small" id="addDrum"><span class="stk">＋加一桶 <span class="en">Add drum</span></span></button></span>` : '');
-    const no = row.querySelector('.fld.no');
-    no.oninput = e => { d.no = e.target.value.replace(/\D/g, ''); if(d.no !== e.target.value) e.target.value = d.no; if(auto.delete('drums')) box.querySelectorAll('.drum').forEach(x => x.classList.remove('auto')); drawStock(); };
-    const q = row.querySelector('.fld.qty'); if(q) q.oninput = e => { d.qty = e.target.value; drawStock(); };
-    const x = row.querySelector('.x'); if(x) x.onclick = () => { f.drums.splice(i, 1); drawDrums(); drawAuto(); };
-    if(i === 0){
-      row.querySelector('#fTotal').oninput = e => {
-        f.total = e.target.value.replace(/\D/g, ''); if(f.total !== e.target.value) e.target.value = f.total;
-        auto.delete('total'); box.querySelectorAll('.totl').forEach(s => s.textContent = f.total || '?'); drawStock(); drawAuto();
-      };
-      row.querySelector('#nextDrum').onclick = nextDrum;
-      row.querySelector('#addDrum').onclick = addDrum;
-    }
+    const nl = d.no === NO_LABEL;
+    row.innerHTML = `<span class="lbl stk">第 <span class="en">No.</span></span><input class="fld no" data-k="no${i}" inputmode="numeric" autocomplete="off"` +
+      ` placeholder="${nl ? '無標示 No label' : '請看桶子標籤 Enter the number on the drum label'}" aria-label="桶號 Drum No. ${i+1}" value="${nl ? '' : esc(d.no)}">` +
+      `<span class="lbl stk">桶 <span class="en">drum</span></span><button class="chip nl" aria-pressed="${nl}">無標示 <span class="en">No label</span></button>` +
+      (multi ? `<input class="fld qty" data-k="qty${i}" inputmode="decimal" placeholder="該桶用量 KG" aria-label="該桶用量 Drum KG" value="${esc(d.qty)}">` +
+        `<button class="x" aria-label="移除這桶 Remove drum">✕</button>` : '');
+    row.querySelector('.fld.no').oninput = e => { d.no = e.target.value.replace(/\D/g, ''); auto.delete('drums'); rebalance(); drawDrums(); drawAuto(); };
+    row.querySelector('.nl').onclick = () => { d.no = nl ? '' : NO_LABEL; auto.delete('drums'); rebalance(); drawDrums(); drawAuto(); };
+    const q = row.querySelector('.fld.qty'); if(q) q.oninput = e => { d.qty = e.target.value; f.split = false; drawStock(); };
+    const x = row.querySelector('.x'); if(x) x.onclick = () => { f.drums.splice(i, 1); f.split = false; drawDrums(); drawAuto(); };
     box.appendChild(row);
   });
+  const unk = f.total === UNKNOWN, tr = document.createElement('div'); tr.className = 'drum';
+  tr.innerHTML = `<span class="lbl stk">共 <span class="en">Total</span></span><input class="fld tot" id="fTotal" data-k="tot" inputmode="numeric" autocomplete="off"` +
+    ` aria-label="總桶數 Total drums" placeholder="${unk ? '—' : '?'}" value="${unk ? '' : esc(f.total)}"><span class="lbl stk">桶 <span class="en">drums</span></span>` +
+    `<button class="chip" id="totUnk" aria-pressed="${unk}">不清楚 <span class="en">Unknown</span></button>` +
+    `<span class="btns"><button class="btn small" id="newDrum"><span class="stk">換新桶 <span class="en">New drum</span></span></button>` +
+    `<button class="btn small" id="addDrum"><span class="stk">＋加一桶 <span class="en">Add drum</span></span></button></span>`;
+  tr.querySelector('#fTotal').oninput = e => { f.total = e.target.value.replace(/\D/g, ''); auto.delete('total'); drawDrums(); drawAuto(); };
+  tr.querySelector('#totUnk').onclick = () => { f.total = unk ? '' : UNKNOWN; auto.delete('total'); drawDrums(); drawAuto(); };
+  tr.querySelector('#newDrum').onclick = newDrum;
+  tr.querySelector('#addDrum').onclick = addDrum;
+  box.appendChild(tr);
+  if(keep){ const el = box.querySelector(`[data-k="${keep}"]`); if(el){ el.focus(); const n = el.value.length; try{ el.setSelectionRange(n, n); }catch(e){} } }
   drawStock();
 }
 // 溶劑／硬化劑件號（選填）：選項取自主檔同種類的件號；硬化劑用量為 0 或空白時不顯示
@@ -1049,7 +1104,6 @@ function choosePart(code){
     auto.add('vendor'); auto.add('lot');
   }
   setLotDefaults();
-  if(f.lot){ auto.add('drums'); auto.add('total'); }
   setSolventFor(code);   // 只帶這個件號上次的溶劑種類，不沿用別的件號
   applyRatio(); render();
 }
@@ -1072,7 +1126,7 @@ $('fLot').onclick = async () => {
   const local = new Set((M.lots[f.part] || []).filter(l => l.local).map(l => l.lot));
   const opts = lotOptions(f.part).map(v => ({value:v, subHtml: local.has(v) ? localTag : ''}));
   const r = await pick({title:'塗料批號 <span class="en">Lot No.</span>（最近使用的排在前面）', options: opts, selected:[f.lot], allowNew:true, newLabel:'新批號 New lot'});
-  if(r){ f.lot = r[0]; auto.delete('lot'); await addLocal('lot', f.lot, { part: f.part }); setLotDefaults(); auto.add('drums'); auto.add('total'); render(); }
+  if(r){ f.lot = r[0]; auto.delete('lot'); await addLocal('lot', f.lot, { part: f.part }); setLotDefaults(); render(); }
 };
 $('fModels').onclick = async () => {
   const p = partInfo(); const first = p ? p.models : [];
@@ -1089,21 +1143,23 @@ $('fColor').onclick = async () => {
 $('btnOp').onclick = () => chooseOp();
 $('selSearch').oninput = e => { selQ = e.target.value; selMore = false; drawSel(); };
 $('fEsd').onchange = e => { f.esd = e.target.checked; auto.delete('esd'); drawAuto(); };
+// 加一桶：新的一列桶號留空由人員輸入（不自動＋1）
 function addDrum(){
-  const last = drumNo(f.drums[f.drums.length - 1].no);
   if(f.drums.length === 1 && num(f.main) !== null && f.drums[0].qty === '') f.drums[0].qty = f.main;   // 原本單桶的用量帶到第一桶
-  f.drums.push({ no: last ? String(last + 1) : '', qty: '' }); auto.delete('drums'); drawDrums(); drawAuto();
+  f.drums.push({ no: '', qty: '' }); f.split = false; auto.delete('drums'); drawDrums(); drawAuto();
+  $('drums').querySelector(`[data-k="no${f.drums.length - 1}"]`).focus();
 }
-function nextDrum(){
-  const d = f.drums[f.drums.length - 1], n = drumNo(d.no);
-  d.no = String((n || 0) + 1); auto.delete('drums'); drawDrums(); drawAuto();
+// 換新桶：清空（最後一列的）桶號，跳到輸入框
+function newDrum(){
+  const i = f.drums.length - 1; f.drums[i].no = ''; auto.delete('drums');
+  drawDrums(); drawAuto(); $('drums').querySelector(`[data-k="no${i}"]`).focus();
 }
 $('fSolvPart').onclick = () => chooseSubPart('溶劑');
 $('fHardPart').onclick = () => chooseSubPart('硬化劑');
 $('fHb').oninput = e => f.hb = e.target.value;
 $('fLb').oninput = e => f.lb = e.target.value;
 $('fAdjNote').oninput = e => f.adjNote = e.target.value;
-$('fMain').oninput = e => { f.main = e.target.value; applyRatio(); $('fSolv').value = f.solv; $('fHard').value = f.hard; drawStock(); drawSubParts();
+$('fMain').oninput = e => { f.main = e.target.value; applyRatio(); rebalance(); $('fSolv').value = f.solv; $('fHard').value = f.hard; drawDrums(); drawAuto(); drawSubParts();
   $('mainChips').querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', num(f.main) === Number(b.textContent)));
   $('fSolv').classList.toggle('suggested', !touched.solv && f.solv !== ''); $('fHard').classList.toggle('suggested', !touched.hard && f.hard !== ''); };
 $('fSolv').oninput = e => { f.solv = e.target.value; touched.solv = true; e.target.classList.remove('suggested'); };
@@ -1121,10 +1177,10 @@ $('btnCopy').onclick = () => {
   Object.assign(f, {part:last.part, vendor:last.vendor, lot:last.lot, main:last.main, solv:last.solv, hard:last.hard, adj:last.adj,
     models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2,
     solvPart: last.solv_part || '', hardPart: last.hard_part || ''});
-  setLotDefaults();
   const lp = M.parts[f.part]; if(lp){ sel = { vendor: lp.v || '', type: typeOf(lp) || sel.type }; saveSel(); }
   selEditing = false;
-  auto = new Set(['temp', 'vendor', 'lot', 'drums', 'total', 'models', 'color', 'esd', 'solvPart', 'hardPart']);
+  auto = new Set(['temp', 'vendor', 'lot', 'models', 'color', 'esd', 'solvPart', 'hardPart']);
+  setLotDefaults();   // 桶號、總桶數依批號帶入（已開封只有一桶才帶），不沿用上一筆
   setSolventFor(f.part);
   touched = {solv:true, hard:true};
   render(); toast('已帶入上一筆，請實測粘度、阻抗值並確認桶號 Copied — measure viscosity & resistance, check drum');
@@ -1133,7 +1189,10 @@ $('btnCopy').onclick = () => {
 $('btnSave').onclick = async () => {
   if(!op){ toast('請先選擇操作人員 Select operator first'); await chooseOp(); if(!op) return; }
   const miss = [];
-  if(!f.part) miss.push('件號 Part'); if(!f.lot) miss.push('批號 Lot'); if(num(f.main) === null) miss.push('主劑 Base');
+  if(!f.part) miss.push('件號 Part'); if(!f.lot) miss.push('批號 Lot');
+  if(!f.drums.every(drumOk)) miss.push('桶號（沒有標籤請點「無標示」）Drum No.');
+  if(totalOf(f.total) == null) miss.push('總桶數（不知道請點「不清楚」）Total drums');
+  if(num(f.main) === null) miss.push('主劑 Base');
   if(!tempOk()) miss.push('確認今天溫度 Confirm temp.');
   if(num(f.visc) === null) miss.push('粘度 Viscosity'); if(!f.models.length) miss.push('車型 Car model'); if(!f.color) miss.push('顏色 Color');
   if(miss.length){ toast('還缺 Missing：' + miss.join('、')); return; }
@@ -1151,16 +1210,15 @@ $('btnSave').onclick = async () => {
     if(!a) return;   // 取消：不儲存，回到表單
     rec.anomaly_items = a.items; rec.anomaly_reason = a.reason;
   }
-  const warns = drumWarnings({ ...stockInfo(f.part, f.lot), total: num(f.total) ?? lotTotal(f.part, f.lot) }, f.drums, f.main);
   await Store.put(rec); records.push(rec);
-  // 總桶數：Sheet 上還沒有才記下來，上傳時補進批號主檔（不覆蓋）
-  if(num(f.total) && lotTotal(f.part, f.lot) !== num(f.total) && !(M.lots[f.part] || []).some(x => same(x.lot, f.lot) && x.total != null)){
-    LM.totals = [...LM.totals.filter(x => !(same(x.part, f.part) && same(x.lot, f.lot))), { part: f.part, lot: f.lot, total: num(f.total) }];
+  // 總桶數：Sheet 上還沒有（或是「不清楚」而這次填了數字）才記下來，上傳時補進批號主檔；其他已填的值不覆蓋
+  const tv = totalOf(f.total), mt = masterTotal(f.part, f.lot);
+  if(tv != null && tv !== mt && (mt == null || (mt === UNKNOWN && typeof tv === 'number'))){
+    LM.totals = [...LM.totals.filter(x => !(same(x.part, f.part) && same(x.lot, f.lot))), { part: f.part, lot: f.lot, total: tv }];
     await Store.set('localMaster', LM);
   }
   lastTemp = f.temp; await Store.set('lastTemp', lastTemp);
   solvByPart[String(f.part).trim().toUpperCase()] = f.solvent; await Store.set('solventByPart', solvByPart);
-  if(warns.length) setTimeout(() => toast('已儲存，請留意 Saved, note：' + warns.map(w => w.replace(/<[^>]+>.*?<\/span>/g, '').trim()).join('；')), 2300);
   const count = records.filter(r => r.date === today()).length;
   f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; selEditing = false; render(); drawList();
   toast(`已儲存（今日第 ${count} 筆）Saved (#${count} today)`);
@@ -1184,7 +1242,7 @@ function drawList(){
   if(!show.length){ box.innerHTML = `<div class="empty-note">${tab === 'today' ? '今天還沒有紀錄，從常用件號開始填寫。<br><span class="en">No records today — start by tapping a part.</span>' : '沒有待上傳的紀錄。<br><span class="en">No pending records.</span>'}</div>`; return; }
   show.forEach(r => {
     const d = document.createElement('div'); d.className = 'rec' + (r.anomaly_items ? ' abn' : '');
-    const tot = num(r.total_drums);
+    const tot = String(r.total_drums ?? '').trim();
     const drum = r.drums.length ? ` ・ 桶 ${r.drums.map(x => x.no + (tot ? '/' + tot : '')).join('、')}` : '';
     d.innerHTML = `<span class="t">${esc(r.time)}</span><span class="m">${esc(r.part)} ${esc(fullColor(r))}</span><span class="st ${r.synced ? 'd' : 'p'}">${r.synced ? '已上傳 <span class="en">Uploaded</span>' : '未上傳 <span class="en">Pending</span>'}</span>
       <span class="s">${esc(r.vendor)} ${esc(r.lot)}${esc(drum)} ・ 粘度 Visc. ${esc(r.visc)}${r.imp !== '' ? ' ・ 阻抗 Res. ' + esc(r.imp) : ''} ・ ${esc(r.models.join('、'))}${r.solvent_type ? ' ・ ' + esc(r.solvent_type) : ''}${r.operator_id ? ' ・ 👤 ' + esc(r.operator_id + ' ' + (r.operator_name || '')) : ''}</span>
@@ -1391,7 +1449,12 @@ $('btnHelp').onclick = () => {
   ov.innerHTML = `<div class="sheet help" role="dialog" aria-label="說明 Help"><header><h3>說明 <span class="en">Help</span></h3><button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
     <div class="list"><ol>
       <li>點頂部 👤 選操作人員（找不到工號也可直接輸入），之後會記住。<span class="en">Tap 👤 at the top to pick the operator (you may type an ID not in the list). It is remembered.</span></li>
-      <li>選廠商、種類，再點件號（可輸入件號任何一段或顏色搜尋）。批號、桶號、顏色、車型會依上一筆自動帶入（紫色斜體），可修改；用完一桶按「換下一桶」。<span class="en">Pick vendor and type, then tap a part (search by any part of the number or by color). Lot, drum, color and models are filled from the last entry (purple italic) and can be changed. Tap "Next drum" when a drum is finished.</span></li>
+      <li>選廠商、種類，再點件號（可輸入件號任何一段或顏色搜尋）。批號、顏色、車型會依上一筆自動帶入（紫色斜體），可修改。<span class="en">Pick vendor and type, then tap a part (search by any part of the number or by color). Lot, color and models are filled from the last entry (purple italic) and can be changed.</span></li>
+      <li>桶號必填：請看桶子標籤輸入。桶子沒有標籤時點「無標示」，再點一次取消。不會自動帶第 1 桶，也不會自動加 1；塗料廠出貨、庫房領料都不照桶號順序，跳號是正常的。<span class="en">Drum No. is required: enter the number on the drum label. If the drum has no label, tap "No label" (tap again to clear). Drum 1 is never filled in and the number is never increased automatically; deliveries and warehouse picks are not in drum order, so skipped numbers are normal.</span></li>
+      <li>總桶數每個批號只要填一次，之後自動帶入。第一次用這個批號時必填，不知道請點「不清楚」，之後知道了可以再改成數字。<span class="en">Total drums is entered once per lot and filled in automatically after that. It is required the first time a lot is used; tap "Unknown" if you don't know it, and enter the number later when you do.</span></li>
+      <li>選好批號後，會列出這個批號已開封、還有剩的桶（最近用過的排前面，最多 3 個），例如「第 15 桶，剩 3 KG」，點一下帶入、再點一次取消；只有一桶時會自動帶入（紫色斜體），可修改。要開新的一桶時按「換新桶」，再輸入新桶的桶號。<span class="en">After choosing a lot, opened drums that still have paint are listed (most recently used first, up to 3), e.g. "Drum 15, 3 KG left". Tap to use it, tap again to clear. If there is only one, it is filled in (purple italic) and can be changed. When opening a new drum, tap "New drum" and enter its number.</span></li>
+      <li>剩餘量只算選定的那一桶：每桶淨重減去這桶累計用量。主劑超過這桶剩的量時，這桶帶入剩下的量，並自動多一列新桶帶入不足的量，請輸入新桶的桶號。<span class="en">Remaining paint is shown only for the selected drum: net weight per drum minus what has been used from it. If the base weight is more than the drum has left, that drum gets what is left and a new row is added for the rest — enter the new drum's number.</span></li>
+      <li>桶號大於總桶數、或這桶累計用量超過每桶淨重時，桶號下方會出現提醒文字，仍可儲存。<span class="en">If the drum number is greater than the total, or a drum's total use exceeds its net weight, a note appears under the drum number. You can still save.</span></li>
       <li>輸入主劑（可點快捷重量），溶劑與硬化劑依標準比例自動算出；有加調整劑再展開「＋調整劑」。<span class="en">Enter the base weight (or tap a quick weight); solvent and hardener are calculated by the standard ratio. Open "Additives" only if you added any.</span></li>
       <li>溶劑種類是選填：同一個件號會帶入上次選的種類（紫色斜體），上次沒選就不帶入；不會沿用別的件號。沒選時，「異常規則」中指定溶劑種類的規則不檢查，全部適用的規則照常檢查。<span class="en">Solvent type is optional. The type last chosen for the same part is filled in (purple italic); nothing is filled if none was chosen, and other parts' choices are never used. When left blank, rules for a specific solvent type are skipped; rules for all types still apply.</span></li>
       <li>已選的按鈕（溶劑種類、阻抗值、主劑快捷重量、異常原因）再點一次就取消。必填欄位取消後，儲存時會提示「還缺」。<span class="en">Tap a selected button (solvent type, resistance, quick weight, reason) again to clear it. If a required field is cleared, Save will show what is missing.</span></li>
