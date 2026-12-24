@@ -276,6 +276,10 @@
   <section class="panel">
     <div class="panel-head">
       <h2 class="panel-title">DETAIL<span class="zh" id="detailTitle">明細</span></h2>
+      <div class="hdr-btns">
+        <button type="button" class="btn" id="xDaily" title="每天一個分頁，依目前篩選的明細">⬇ 匯出日報表（.xlsx）</button>
+        <button type="button" class="btn" id="xAnalysis" title="一筆一列＋批號比較＋桶號明細">⬇ 匯出分析用（.xlsx）</button>
+      </div>
     </div>
     <div id="detailBox"><div class="empty">載入中…</div></div>
   </section>
@@ -885,6 +889,242 @@
     }
     $('scatterNote').textContent = `${n.toLocaleString()} 筆（新 ${pts.filter(r => r.src === '新').length}、舊 ${pts.filter(r => r.src === '舊').length}）${fit}`;
   }
+})();
+</script>
+<script>
+/* ---------- 匯出 Excel（.xlsx，內建產生器：文字欄保留開頭 0、日期為真正的日期） ---------- */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const PQ = window.PQ;
+
+  /* ---- 最小 XLSX 產生器（ZIP＋SpreadsheetML；瀏覽器支援 CompressionStream 時壓縮，否則不壓縮） ---- */
+  // 樣式編號：0 一般、1 文字、2 日期、3 表頭、4 標題、5 框線數字、6 框線文字、7 框線日期、8 粗體、9 框線 0.000、10～13 需確認列（底色）的文字／數字／日期／0.000
+  const ST = { text: 1, date: 2, head: 3, title: 4, bn: 5, bt: 6, bd: 7, bold: 8, b3: 9, nt: 10, nn: 11, nd: 12, n3: 13 };
+  const STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="0.000"/></numFmts>' +
+    '<fonts count="3"><font><sz val="11"/><name val="Microsoft JhengHei"/><family val="2"/></font><font><b/><sz val="11"/><name val="Microsoft JhengHei"/><family val="2"/></font>' +
+    '<font><b/><sz val="16"/><name val="Microsoft JhengHei"/><family val="2"/></font></fonts>' +
+    '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
+    '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="14">' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
+    '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+    '<xf numFmtId="49" fontId="2" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>' +
+    '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>' +
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>' +
+    '<xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>' +
+    '<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>' +
+    '<xf numFmtId="49" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>' +
+    '<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1"/>' +
+    '<xf numFmtId="164" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>' +
+    '<xf numFmtId="165" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/>' +
+    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
+  const xesc = v => String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const colName = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const serial = ymd => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); return m ? (Date.UTC(+m[1], m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 86400000 : null; };
+  // 儲存格：{t:'s'|'n'|'d', v, s}
+  const T = (v, s) => ({ t: 's', v: v == null ? '' : String(v), s: s == null ? ST.bt : s });
+  const N = (v, s) => v == null || v === '' || !isFinite(Number(v)) ? T(v == null ? '' : v, s === ST.nn || s === ST.n3 ? ST.nt : ST.bt) : { t: 'n', v: Number(v), s: s == null ? ST.bn : s };
+  const D = (v, s) => serial(v) == null ? T(v, s === ST.nd ? ST.nt : ST.bt) : { t: 'n', v: serial(v), s: s == null ? ST.bd : s };
+
+  function sheetXml(sh) {
+    const rows = sh.rows.map((row, ri) => {
+      const cells = row.map((c, ci) => {
+        if (c == null) return '';
+        const ref = colName(ci) + (ri + 1), st = c.s ? ` s="${c.s}"` : '';
+        if (c.t === 'n') return `<c r="${ref}"${st}><v>${c.v}</v></c>`;
+        return c.v === '' ? `<c r="${ref}"${st}/>` : `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${xesc(c.v)}</t></is></c>`;
+      }).join('');
+      return `<row r="${ri + 1}"${sh.heights && sh.heights[ri] ? ` ht="${sh.heights[ri]}" customHeight="1"` : ''}>${cells}</row>`;
+    }).join('');
+    const pane = sh.freeze ? `<pane ySplit="${sh.freeze}" topLeftCell="A${sh.freeze + 1}" activePane="bottomLeft" state="frozen"/>` : '';
+    const width = Math.max(1, ...sh.rows.map(r => r.length)), dim = 'A1:' + colName(width - 1) + Math.max(1, sh.rows.length);
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="${dim}"/><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/>` +
+      (sh.cols ? '<cols>' + sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '') +
+      `<sheetData>${rows}</sheetData>` +
+      (sh.merges && sh.merges.length ? `<mergeCells count="${sh.merges.length}">` + sh.merges.map(m => `<mergeCell ref="${m}"/>`).join('') + '</mergeCells>' : '') +
+      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>' +
+      `<pageSetup paperSize="9" orientation="${sh.landscape ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  }
+  // 分頁名稱：最多 31 字、不可有 []:*?/\、不可重複
+  function sheetNames(list) {
+    const used = new Set();
+    return list.map(n => {
+      let b = String(n).replace(/[\[\]:*?/\\]/g, '_').slice(0, 31) || '工作表', x = b, i = 2;
+      while (used.has(x.toLowerCase())) x = b.slice(0, 31 - String(i).length - 1) + '_' + i++;
+      used.add(x.toLowerCase()); return x;
+    });
+  }
+  async function workbook(sheets) {
+    const names = sheetNames(sheets.map(s => s.name));
+    const files = [
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+        sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<bookViews><workbookView/></bookViews><sheets>' + names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>'],
+      ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+        `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+      ['xl/styles.xml', STYLES]
+    ].concat(sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)]));
+    return await zip(files);
+  }
+
+  // ZIP：deflate（CompressionStream），不支援時 store
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const canDeflate = typeof CompressionStream === 'function' && (() => { try { new CompressionStream('deflate-raw'); return true; } catch (e) { return false; } })();
+  const deflate = async data => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+  async function zip(files) {
+    const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+    const now = new Date(), dt = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)), dd = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate());
+    for (const [name, text] of files) {
+      const nb = enc.encode(name), raw = enc.encode(text), crc = crc32(raw);
+      const method = canDeflate ? 8 : 0, data = canDeflate ? await deflate(raw) : raw;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, method, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+      h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, raw.length, true); h.setUint16(26, nb.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), nb, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, method, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+      c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, raw.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), nb);
+      off += 30 + nb.length + data.length;
+    }
+    const cSize = central.reduce((s, b) => s + b.length, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cSize, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(central, [new Uint8Array(e.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  /* ---- 日報表：每天一個分頁 ---- */
+  const DAILY_HEAD = ['項次', '調漆時間', '塗料溫度', '廠商', '塗料批號', '塗料件號', '主劑', '溶劑', '硬化劑', '調整劑（高/低）', '粘度', '阻抗值', '車型別', '顏色', '噴槍第一支', '噴槍第二支'];
+  const DAILY_W = [6, 9, 9, 8, 14, 15, 8, 8, 8, 12, 8, 8, 14, 12, 10, 10];
+  const adjText = r => r.hb == null && r.lb == null ? '' : (r.hb == null ? '' : +r.hb.toFixed(3)) + '/' + (r.lb == null ? '' : +r.lb.toFixed(3));
+  const colorFull = r => (r.esd === 'Y' ? '靜電' : '') + r.color;   // 日報表比照紙本：靜電噴塗的顏色前加「靜電」
+  function dailySheet(name, dateYmd, rows) {
+    rows = rows.slice().sort((a, b) => a.time.localeCompare(b.time) || a.seq - b.seq);
+    const out = [[T('塗裝處塗料調漆日報表', ST.title)], [T('日期', ST.bold), dateYmd ? D(dateYmd, ST.date) : T(rows[0] && rows[0].period || '未填日期', ST.text), null, null, T('筆數', ST.bold), N(rows.length, 0)],
+      DAILY_HEAD.map(h => T(h, ST.head))];
+    rows.forEach((r, i) => {
+      const nd = r.status === '需確認', t = nd ? ST.nt : ST.bt, n = nd ? ST.nn : ST.bn;
+      out.push([N(i + 1, n), T(r.time, t), N(r.temp, n), T(r.vendor, t), T(r.lot, t), T(r.part, t), N(r.main, n), N(r.solv, n), N(r.hard, n), T(adjText(r), t),
+        N(r.visc, n), N(r.imp, n), T(r.models, t), T(colorFull(r), t), N(r.gun1, n), N(r.gun2, n)]);
+    });
+    return { name, rows: out, cols: DAILY_W, merges: ['A1:P1', 'B2:C2'], freeze: 3, landscape: true, heights: { 0: 26 } };
+  }
+  async function buildDaily(list) {
+    const byDay = new Map(), undated = [];
+    list.forEach(r => { if (!r.date) undated.push(r); else { if (!byDay.has(r.date)) byDay.set(r.date, []); byDay.get(r.date).push(r); } });
+    const days = [...byDay.keys()].sort();
+    const sheets = days.map(d => dailySheet(d, d, byDay.get(d)));
+    if (undated.length) sheets.push(dailySheet('未填日期', '', undated));
+    return { blob: await workbook(sheets), days: days.length, undated: undated.length, first: days[0] || '', last: days[days.length - 1] || '' };
+  }
+
+  /* ---- 分析用：明細＋批號比較＋桶號明細＋篩選條件 ---- */
+  // [表頭, 寬度, 取值, 型別 t 文字／n 數字／d 日期／r 比例]
+  const DETAIL_COLS = [
+    ['來源', 6, r => r.src, 't'], ['資料ID', 24, r => r.id, 't'], ['日期', 11, r => r.date, 'd'], ['期間', 12, r => r.period, 't'], ['調漆時間', 9, r => r.time, 't'],
+    ['塗料溫度', 9, r => r.temp, 'n'], ['廠商', 8, r => r.vendor, 't'], ['種類', 8, r => r.type, 't'], ['塗料件號', 15, r => r.part, 't'], ['原始件號（錯字對照前）', 15, r => r.partOrig, 't'],
+    ['塗料批號', 14, r => r.lot, 't'], ['桶號', 14, r => r.drumText, 't'], ['總桶數', 7, r => r.total, 'n'], ['主劑用量(KG)', 10, r => r.main, 'n'], ['溶劑用量(KG)', 10, r => r.solv, 'n'],
+    ['硬化劑用量(KG)', 10, r => r.hard, 'n'], ['調整劑用量(KG)', 10, r => r.adj, 'n'], ['溶劑比例', 9, r => r.solvRatio, 'r'], ['硬化劑比例', 9, r => r.hardRatio, 'r'], ['粘度(秒)', 9, r => r.visc, 'n'],
+    ['阻抗值(MΩ)', 9, r => r.imp, 'n'], ['車型別', 14, r => r.models, 't'], ['顏色', 12, r => r.color, 't'], ['靜電', 6, r => r.esd, 't'], ['噴塗方式', 9, r => r.spray, 't'],
+    ['噴槍1', 8, r => r.gun1, 'n'], ['噴槍2', 8, r => r.gun2, 'n'], ['高沸添加量(g)', 10, r => r.hb, 'n'], ['低沸添加量(g)', 10, r => r.lb, 'n'], ['溶劑種類', 9, r => r.solventType, 't'],
+    ['溶劑件號', 14, r => r.solvPart, 't'], ['硬化劑件號', 14, r => r.hardPart, 't'], ['調整劑備註', 14, r => r.adjNote, 't'], ['操作人員工號', 10, r => r.opId, 't'], ['操作人員姓名', 10, r => r.opName, 't'],
+    ['異常項目', 20, r => r.abnItems, 't'], ['異常原因', 16, r => r.abnReason, 't'], ['資料狀態', 9, r => r.status, 't'], ['需確認原因', 24, r => r.statusReason, 't'],
+    ['已修正內容', 20, r => r.fixed, 't'], ['備註', 16, r => r.note, 't'], ['原始來源', 14, r => r.origin, 't'], ['建立時間', 18, r => r.createdAt, 't']];
+  function typed(v, t, nd) {
+    if (t === 'd') return D(v, nd ? ST.nd : ST.bd);
+    if (t === 'r') return N(v, nd ? ST.n3 : ST.b3);
+    if (t === 'n') return N(v, nd ? ST.nn : ST.bn);
+    return T(v, nd ? ST.nt : ST.bt);
+  }
+  function table(name, cols, objs, opts) {
+    opts = opts || {};
+    return { name, rows: [cols.map(c => T(c[0], ST.head))].concat(objs.map(o => cols.map(c => typed(c[2](o), c[3], opts.need && opts.need(o))))),
+      cols: cols.map(c => c[1]), freeze: 1, landscape: true };
+  }
+  function filterText(f) {
+    const L = [];
+    if (f.from || f.to) L.push(['日期區間', (f.from || '…') + ' ～ ' + (f.to || '…') + (f.undated ? '（含未填日期）' : '（不含未填日期）')]);
+    [['來源', f.src], ['廠商', f.vendor], ['種類', f.type], ['件號', f.part], ['批號', f.lot], ['車型', f.model], ['顏色', f.color], ['操作人員', f.op]].forEach(x => { if (x[1]) L.push(x); });
+    if (f.abn) L.push(['只看異常', '是']);
+    L.push(['需確認資料', f.need ? '列入統計' : '明細列出（底色標示），不列入統計與批號比較']);
+    return L;
+  }
+  async function buildAnalysis(view) {
+    const list = view.list, stat = view.stat;
+    const detail = table('明細', DETAIL_COLS, list, { need: r => r.status === '需確認' });
+    // 批號比較：統計範圍內的每個件號＋批號
+    const byPart = new Map(); stat.forEach(r => { if (!byPart.has(r.part)) byPart.set(r.part, []); byPart.get(r.part).push(r); });
+    const lots = [];
+    [...byPart.keys()].sort().forEach(part => {
+      const rs = byPart.get(part);
+      PQ.lotTable(rs).forEach(l => lots.push({ part, type: rs[0].type, vendor: [...new Set(rs.filter(r => (r.lot || '（未填批號）') === l.lot).map(r => r.vendor))].join('／'), ...l }));
+    });
+    const lotSheet = table('批號比較', [['塗料件號', 15, o => o.part, 't'], ['種類', 8, o => o.type, 't'], ['廠商', 8, o => o.vendor, 't'], ['塗料批號', 14, o => o.lot, 't'], ['筆數', 7, o => o.n, 'n'],
+      ['粘度平均', 9, o => o.mean, 'r'], ['粘度最小', 9, o => o.min, 'n'], ['粘度最大', 9, o => o.max, 'n'], ['粘度標準差', 10, o => o.sd, 'r'], ['溶劑比例平均', 11, o => o.ratio, 'r'],
+      ['首次日期', 11, o => o.first, 'd'], ['最後日期', 11, o => o.last, 'd'], ['來源', 8, o => o.src, 't'], ['備註', 8, o => o.n < 3 ? '筆數少' : '', 't']], lots);
+    // 桶號明細：篩選後的新資料，每桶一列（用量取自「桶號明細」分頁）
+    const qty = new Map(); PQ.drums.forEach(d => { const k = d.id + '\u0001' + (/^\d+$/.test(d.no) ? String(Number(d.no)) : d.no); qty.set(k, (qty.get(k) || 0) + (d.qty || 0)); });
+    const drumRows = [];
+    list.filter(r => r.src === '新').slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).forEach(r => r.drums.forEach(no => {
+      const k = r.id + '\u0001' + (/^\d+$/.test(no) ? String(Number(no)) : no);
+      drumRows.push({ r, no, qty: qty.has(k) ? qty.get(k) : null });
+    }));
+    const drumSheet = table('桶號明細', [['紀錄ID', 24, o => o.r.id, 't'], ['日期', 11, o => o.r.date, 'd'], ['調漆時間', 9, o => o.r.time, 't'], ['塗料件號', 15, o => o.r.part, 't'], ['塗料批號', 14, o => o.r.lot, 't'],
+      ['桶號', 8, o => o.no, 't'], ['總桶數', 7, o => o.r.total, 'n'], ['該桶用量(KG)', 11, o => o.qty, 'n'], ['主劑用量(KG)', 10, o => o.r.main, 'n'], ['粘度(秒)', 9, o => o.r.visc, 'n'],
+      ['溶劑比例', 9, o => o.r.solvRatio, 'r'], ['異常項目', 20, o => o.r.abnItems, 't'], ['操作人員工號', 10, o => o.r.opId, 't'], ['操作人員姓名', 10, o => o.r.opName, 't']], drumRows);
+    const now = new Date(), pad = n => String(n).padStart(2, '0');
+    const info = [[T('調漆紀錄分析匯出', ST.title)], [T('匯出時間', ST.bold), T(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`, ST.text)],
+      [T('明細筆數', ST.bold), N(list.length, 0)], [T('統計筆數', ST.bold), N(stat.length, 0)], [T('', 0)], [T('篩選條件', ST.bold)]]
+      .concat(filterText(view.f).map(x => [T(x[0], ST.text), T(x[1], ST.text)]));
+    return { blob: await workbook([detail, lotSheet, drumSheet, { name: '篩選條件', rows: info, cols: [14, 60], merges: ['A1:B1'] }]), n: list.length, lots: lots.length, drums: drumRows.length };
+  }
+
+  function save(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()); };
+  async function busy(btn, fn) {
+    if (btn.disabled) return;
+    const t = btn.textContent; btn.disabled = true; btn.textContent = '產生中…';
+    try { await fn(); } catch (e) { PQ.showTop('err', '匯出失敗：' + e.message); } finally { btn.disabled = false; btn.textContent = t; }
+  }
+  $('xDaily').addEventListener('click', () => busy($('xDaily'), async () => {
+    const v = PQ.view;
+    if (!v.list.length) { PQ.toast('沒有資料可匯出'); return; }
+    const days = new Set(v.list.filter(r => r.date).map(r => r.date)).size;
+    if (days > 62 && !confirm(`共 ${days} 天，會產生 ${days} 個分頁（每天一頁）。確定匯出？\n建議先設定日期區間。`)) return;
+    const x = await buildDaily(v.list);
+    save(x.blob, `塗裝處塗料調漆日報表_${x.first ? x.first + (x.last !== x.first ? '_' + x.last : '') : '未填日期'}.xlsx`);
+    PQ.toast(`已匯出日報表：${x.days} 天` + (x.undated ? `＋未填日期 ${x.undated} 筆` : ''));
+  }));
+  $('xAnalysis').addEventListener('click', () => busy($('xAnalysis'), async () => {
+    const v = PQ.view;
+    if (!v.list.length) { PQ.toast('沒有資料可匯出'); return; }
+    const x = await buildAnalysis(v);
+    save(x.blob, `調漆紀錄分析_${stamp()}.xlsx`);
+    PQ.toast(`已匯出 ${x.n.toLocaleString()} 筆、批號比較 ${x.lots} 列、桶號明細 ${x.drums} 列`);
+  }));
+  PQ.xlsx = { buildDaily, buildAnalysis, workbook };
 })();
 </script>
 </body>
