@@ -121,6 +121,8 @@
   table.result tr.need td.flag { color: var(--warn); white-space: normal; min-width: 180px; }
   table.result tr.abn td.flag { color: var(--err); white-space: normal; min-width: 180px; }
   table.result .orig { font-size: 12px; color: var(--muted); display: block; }
+  table.result .fixtag { color: var(--ok); white-space: nowrap; }
+  .loadwarn { color: var(--warn); }
   table.result .nodate { color: var(--muted); font-style: italic; }
   .tbl-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: 6px; }
   .src { font-size: 12px; padding: 1px 7px; border-radius: 9px; border: 1px solid currentColor; }
@@ -180,7 +182,7 @@
       <div class="zh">調漆紀錄｜查詢・比較・匯出（唯讀）</div>
     </div>
     <div class="hdr-btns">
-      <button type="button" class="btn" id="reloadBtn" title="只重新抓新資料（調漆紀錄、桶號明細、批號庫存）">↻ 更新新資料</button>
+      <button type="button" class="btn" id="reloadBtn" title="重新抓新資料（調漆紀錄、桶號明細、批號庫存）與錯字對照、塗料主檔種類；歷史資料用瀏覽器裡的">↻ 更新新資料</button>
       <button type="button" class="btn" id="histBtn">重新下載歷史資料</button>
       <button type="button" class="btn" id="keyBtn">更換密碼</button>
       <button type="button" class="btn" id="themeBtn" title="切換深淺色">☀ 淺色</button>
@@ -326,7 +328,7 @@
   const $ = id => document.getElementById(id);
   let key = lsGet(LS_KEY) || '';
   let ALL = [];              // 合併後的紀錄（新＋舊）
-  let DRUMS = [], STOCK = [], TYPO = {};
+  let DRUMS = [], STOCK = [], TYPO = {}, PTYPE = null;   // PTYPE：「塗料主檔」件號（大寫）→ 種類；讀不到時 null
   let META = { histAt: null, histN: 0, newAt: null };
   let view = { list: [], stat: [], page: 0 };
   let loading = false, toastTimer = null;
@@ -391,6 +393,19 @@
     if (!j.ok) { const err = new Error(j.error || '查詢失敗'); err.auth = !!j.auth; throw err; }
     return j;
   }
+  // 「塗料主檔」的種類：用平板同步用的唯讀 GET action=master（不需密碼、不寫入）→ {件號大寫: 種類}
+  async function fetchPartTypes() {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), TIMEOUT);
+    let res;
+    try { res = await fetch(PAINT_WEBAPP_URL + '?action=master', { cache: 'no-store', redirect: 'follow', signal: ctrl.signal }); }
+    catch (e) { throw new Error(e.name === 'AbortError' ? '連線逾時' : '連線失敗'); }
+    finally { clearTimeout(timer); }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    if (!j.ok || !Array.isArray(j.parts)) throw new Error(j.error || '主檔格式不正確');
+    const m = {}; j.parts.forEach(p => { const k = str(p.part).toUpperCase(), t = str(p.type); if (k && t && !(k in m)) m[k] = t; });
+    return m;
+  }
   // 分批讀完整個分頁 → {header, rows}
   async function fetchAll(sheet, onProgress) {
     let offset = 0, header = [], rows = [];
@@ -415,17 +430,27 @@
   function drumText(nos, total) { return nos.map(n => total ? n + '/' + total : n).join('、'); }
   const ratio = (a, main) => a != null && main ? a / main : null;
 
+  // 「需確認原因」以「；」分隔；錯字對照 D 欄已填正確件號時，「件號疑似打錯」視為已解決，其他原因照舊
+  const TYPO_REASON = /^件號疑似打錯/;
   function fromHist(h) {
     const orig = h.part, fixed = TYPO[orig.toUpperCase()];
     const main = num(h.main), solv = num(h.solv), hard = num(h.hard);
+    const reasons = str(h.statusReason).split(/[；;]/).map(str).filter(Boolean);
+    const left = fixed ? reasons.filter(s => !TYPO_REASON.test(s)) : reasons;
+    const partFixed = left.length < reasons.length;
+    let status = h.status === '需確認' ? '需確認' : '正常';
+    if (status === '需確認' && partFixed && !left.length) status = '正常';   // 所有原因都已解決
+    const mtype = fixed && PTYPE ? PTYPE[fixed.toUpperCase()] : '';          // 正確件號在「塗料主檔」的種類
+    const fixNote = partFixed ? `件號已修正：${orig} → ${fixed}` : '';
     return {
       src: '舊', id: h.id, date: normDate(h.date), period: h.period, time: h.time, temp: num(h.temp), vendor: h.vendor, lot: h.lot,
-      part: fixed || orig, partOrig: fixed && fixed !== orig ? orig : '', type: h.type, drums: [], total: null, drumText: '',
+      part: fixed || orig, partOrig: fixed && fixed !== orig ? orig : '', partFixed, type: mtype || h.type, drums: [], total: null, drumText: '',
       main, solv, hard, adj: null, hb: num(h.hb), lb: num(h.lb),
       solvRatio: main ? ratio(solv, main) : num(h.solvRatio), hardRatio: main ? ratio(hard, main) : num(h.hardRatio),
       visc: num(h.visc), imp: num(h.imp), models: h.models, modelList: splitModels(h.models), color: h.color, esd: /^(Y|是|1|TRUE)$/i.test(h.esd) ? 'Y' : (h.esd ? 'N' : ''),
       spray: h.spray, gun1: h.gun1, gun2: h.gun2, opId: '', opName: '', solventType: '', solvPart: '', hardPart: '', adjNote: '',
-      abnItems: '', abnReason: '', abn: false, status: h.status === '需確認' ? '需確認' : '正常', statusReason: h.statusReason, fixed: h.fixed, note: h.note,
+      abnItems: '', abnReason: '', abn: false, status, statusReason: partFixed ? left.join('；') : h.statusReason,
+      fixed: [h.fixed, fixNote].filter(Boolean).join('；'), note: h.note,
       origin: h.origin, createdAt: ''
     };
   }
@@ -434,7 +459,7 @@
     const drums = splitDrums(m.drums), esd = /^靜電/.test(m.color);
     return {
       src: '新', id: m.id, date: normDate(m.date), period: normDate(m.date).slice(0, 7), time: m.time, temp: num(m.temp), vendor: m.vendor, lot: m.lot,
-      part: m.part, partOrig: '', type: m.type, drums, total, drumText: drumText(drums, total ? m.total : ''),
+      part: m.part, partOrig: '', partFixed: false, type: m.type, drums, total, drumText: drumText(drums, total ? m.total : ''),
       main, solv, hard, adj: num(m.adj), hb: num(m.hb), lb: num(m.lb), solvRatio: ratio(solv, main), hardRatio: ratio(hard, main),
       visc: num(m.visc), imp: num(m.imp), models: m.models, modelList: splitModels(m.models), color: m.color.replace(/^靜電/, ''), esd: esd ? 'Y' : 'N',
       spray: '', gun1: m.gun1, gun2: m.gun2, opId: m.opId, opName: m.opName, solventType: m.solventType, solvPart: m.solvPart, hardPart: m.hardPart, adjNote: m.adjNote,
@@ -462,6 +487,9 @@
       // 「歷史疑似錯字件號」A 欄＝紀錄上的件號，D 欄＝確認後的正確件號（有填才套用）
       TYPO = {};
       typoT.rows.forEach(r => { const a = str(r[0]), d = str(r[3]); if (a && d) TYPO[a.toUpperCase()] = d; });
+      say('讀取塗料主檔種類…');
+      let typeErr = '';
+      try { PTYPE = await fetchPartTypes(); } catch (e) { PTYPE = null; typeErr = e.message; }
 
       let hc = opts.forceHist ? null : await DB.get('hist');
       if (!hc || !hc.rows) {
@@ -478,9 +506,12 @@
       ALL = buildAll(hist, mix);
       DRUMS = toObjects(drumT, DRUM_COLS).map(d => ({ ...d, qty: num(d.qty), total: num(d.total) }));
       STOCK = toObjects(stockT, STOCK_COLS);
-      META = { histAt: hc.at, histN: hist.length, newN: mix.length, newAt: Date.now(), typoN: Object.keys(TYPO).length };
+      META = { histAt: hc.at, histN: hist.length, newN: mix.length, newAt: Date.now(), typoN: Object.keys(TYPO).length,
+        fixedN: ALL.filter(r => r.partFixed && r.status === '正常').length };
       say(`歷史資料 <b>${META.histN.toLocaleString()}</b> 筆（${fmtTime(META.histAt)} 下載，存在這台電腦）・新資料 <b>${META.newN.toLocaleString()}</b> 筆（${fmtTime(META.newAt)} 更新）` +
-        (META.typoN ? `・已套用錯字對照 <b>${META.typoN}</b> 個件號` : ''));
+        (META.typoN ? `・已套用錯字對照 <b>${META.typoN}</b> 個件號` : '') +
+        (META.fixedN ? `・件號已修正、列入統計 <b>${META.fixedN.toLocaleString()}</b> 筆` : '') +
+        (typeErr ? `・<span class="loadwarn">塗料主檔種類讀取失敗（${esc(typeErr)}），修正件號的種類沿用原紀錄</span>` : ''));
       fillOptions();
       apply();
     } catch (err) {
@@ -630,7 +661,9 @@
     $('detailTitle').textContent = `明細 ${list.length.toLocaleString()} 筆（需確認的列標色，未列入統計）`;
     if (!list.length) { $('detailBox').innerHTML = '<div class="empty">' + (ALL.length ? '沒有符合條件的資料' : '尚無資料') + '</div>'; return; }
     const body = rows.map(r => {
-      const flag = r.status === '需確認' ? '需確認：' + esc(r.statusReason || '（未註明）') : r.abn ? '⚠ ' + esc(r.abnItems) + (r.abnReason ? '・' + esc(r.abnReason) : '') : '';
+      const fixTag = r.partFixed ? '<span class="fixtag">件號已修正</span>' : '';
+      const flag = r.status === '需確認' ? '需確認：' + esc(r.statusReason || '（未註明）') + (fixTag ? '・' + fixTag : '')
+        : r.abn ? '⚠ ' + esc(r.abnItems) + (r.abnReason ? '・' + esc(r.abnReason) : '') : fixTag;
       return `<tr class="${r.status === '需確認' ? 'need' : r.abn ? 'abn' : ''}">` +
         `<td><span class="src ${r.src === '新' ? 'n' : 'o'}">${r.src}</span></td>` +
         `<td>${r.date ? esc(r.date) : `<span class="nodate">${esc(r.period || '未填日期')}</span>`}</td><td>${esc(r.time)}</td>` +
