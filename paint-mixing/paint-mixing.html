@@ -74,6 +74,7 @@ input.fld{display:block}
 .chip{min-height:52px;min-width:64px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);
   background:var(--bg);font-size:20px;font-weight:600;cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.chip.auto[aria-pressed="true"]{background:var(--bg);color:var(--sug);border-color:var(--sug);font-style:italic}  /* 自動帶入的選擇 */
 .stepper{display:flex;gap:8px;align-items:stretch}
 .stepper .chip{min-width:56px}
 .stepper output{flex:1;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;
@@ -212,7 +213,7 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
       </div>
       <div class="selline" id="selLine" hidden></div>
     </div>
-    <p class="legend"><span class="autoSw">紫色斜體</span>＝自動帶入，可修改 <span class="en">Purple italic = auto-filled, editable</span></p>
+    <p class="legend"><span class="autoSw">紫色斜體</span>＝自動帶入，可修改；已選的按鈕再點一次可取消 <span class="en">Purple italic = auto-filled, editable. Tap a selected button again to clear it.</span></p>
 
     <div style="margin-bottom:12px">
       <label class="f">塗料批號 <span class="en">Lot No.</span> <span class="req">*</span></label><button class="fld empty" id="fLot"></button>
@@ -236,7 +237,7 @@ p.note{font-size:16px;color:var(--ink2);margin:6px 0}
     <div class="mainq" id="mainChips"></div>
     <div class="hint" id="ratioHint"></div>
     <div style="margin:8px 0">
-      <label class="f">溶劑種類 <span class="en">Solvent type</span> <span class="req">*</span></label>
+      <label class="f">溶劑種類（選填，再點一次取消）<span class="en">Solvent type (optional, tap again to clear)</span></label>
       <div class="chips" id="solvChips"></div>
     </div>
     <details id="addBox">
@@ -345,10 +346,11 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() 
 const pad = n => String(n).padStart(2,'0');
 const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
-let lastSolvent = '';
+// 溶劑種類（選填）：記住每個塗料件號上次的選擇（kv 'solventByPart'，件號大寫為 key；'' 表示上次沒選），不沿用上一筆
+let solvByPart = {};
 const fresh = () => ({ time: nowHM(), temp: lastTemp, vendor: '', lot: '', part: '', drums: [{no:'',qty:''}], total: '',
   main:'', solv:'', hard:'', adj:'', visc:'', imp:'', models:[], esd:false, color:'', gun1:'', gun2:'',
-  solvent: lastSolvent, hb:'', lb:'', adjNote:'', solvPart:'', hardPart:'' });
+  solvent: '', hb:'', lb:'', adjNote:'', solvPart:'', hardPart:'' });
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 const r3 = x => Number(x.toFixed(3));
 
@@ -553,6 +555,7 @@ const RULE_VAL = {
   '阻抗值': r => num(r.imp), '塗料溫度': r => num(r.temp), '高沸添加量': r => num(r.hb), '低沸添加量': r => num(r.lb)
 };
 const rangeText = r => r.lo != null && r.hi != null ? `${r.lo} – ${r.hi}` : r.lo != null ? `≥ ${r.lo}` : `≤ ${r.hi}`;
+// 沒選溶劑種類時，指定溶劑種類的規則不套用，只檢查溶劑種類空白（全部適用）的規則
 function checkRules(rec){
   const rules = ((SM && SM.data.rules) || []).filter(r => !r.solvent || same(r.solvent, rec.solvent_type));
   const out = [];
@@ -584,7 +587,8 @@ function askAnomaly(vios){
     const other = ov.querySelector('[data-other]'), ok = ov.querySelector('[data-ok]');
     const upd = () => { ok.disabled = !pickd || (pickd === '其他' && !other.value.trim()); };
     ov.querySelectorAll('[data-r] .chip').forEach(b => b.onclick = () => {
-      pickd = b.dataset.v; ov.querySelectorAll('[data-r] .chip').forEach(x => x.setAttribute('aria-pressed', x === b));
+      pickd = pickd === b.dataset.v ? '' : b.dataset.v;   // 再點一次取消
+      ov.querySelectorAll('[data-r] .chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === pickd));
       other.hidden = pickd !== '其他'; if(!other.hidden) other.focus(); upd(); });
     other.oninput = upd;
     const close = v => { ov.remove(); resolve(v); };
@@ -843,6 +847,16 @@ function askDidYouMean(code, near){
 }
 const tempOk = () => tempConfirmedOn === today() || records.some(r => r.date === today());
 function lastOf(part){ return records.filter(r => same(r.part, part)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null; }
+// 該件號上次選的溶劑種類；還沒記錄過時看平板上該件號的最後一筆。選項已不在下拉選單裡的不帶入
+function solventOf(part){
+  const k = String(part || '').trim().toUpperCase();
+  const v = k in solvByPart ? solvByPart[k] : ((lastOf(part) || {}).solvent_type || '');
+  return M.solvents.includes(v) ? v : '';
+}
+function setSolventFor(part){
+  f.solvent = solventOf(part);
+  if(f.solvent) auto.add('solvent'); else auto.delete('solvent');
+}
 // 主劑快捷：該件號最常用的 5 個重量，資料不足時用 6、9、10、12、15
 function mainShortcuts(part){
   const cnt = new Map();
@@ -855,7 +869,11 @@ function drawMainChips(){
   const box = $('mainChips'); box.innerHTML = '<span class="lbl">快捷 <span class="en">Quick</span></span>';
   mainShortcuts(f.part).forEach(v => {
     const b = document.createElement('button'); b.className = 'chip'; b.textContent = v; b.setAttribute('aria-pressed', num(f.main) === v);
-    b.onclick = () => { f.main = String(v); applyRatio(); render(); };
+    b.onclick = () => {
+      if(num(f.main) === v){ f.main = ''; if(!touched.solv) f.solv = ''; if(!touched.hard) f.hard = ''; }   // 再點一次取消，建議量一併清掉
+      else { f.main = String(v); applyRatio(); }
+      render();
+    };
     box.appendChild(b);
   });
 }
@@ -945,11 +963,13 @@ async function chooseSubPart(type){
   if(v) await addLocal('part', v, { v: '', type });
   f[key] = v; auto.delete(key); drawSubParts();
 }
+// 單選按鈕（溶劑種類、阻抗值、主劑快捷）：已選的再點一次就取消
 function drawSolv(){
   const box = $('solvChips'); box.innerHTML = '';
   M.solvents.forEach(v => {
-    const b = document.createElement('button'); b.className = 'chip'; b.textContent = v; b.setAttribute('aria-pressed', f.solvent === v);
-    b.onclick = () => { f.solvent = v; drawSolv(); };
+    const b = document.createElement('button'); b.className = 'chip' + (auto.has('solvent') && f.solvent === v ? ' auto' : '');
+    b.textContent = v; b.setAttribute('aria-pressed', f.solvent === v);
+    b.onclick = () => { f.solvent = (f.solvent === v ? '' : v); auto.delete('solvent'); drawSolv(); };
     box.appendChild(b);
   });
 }
@@ -1004,6 +1024,7 @@ function choosePart(code){
   }
   setLotDefaults();
   if(f.lot){ auto.add('drums'); auto.add('total'); }
+  setSolventFor(code);   // 只帶這個件號上次的溶劑種類，不沿用別的件號
   applyRatio(); render();
 }
 function applyRatio(){
@@ -1071,12 +1092,13 @@ $('btnCopy').onclick = () => {
   if(!last){ toast('還沒有可複製的紀錄 No record to copy'); return; }
   f = fresh();
   Object.assign(f, {part:last.part, vendor:last.vendor, lot:last.lot, main:last.main, solv:last.solv, hard:last.hard, adj:last.adj,
-    models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2, solvent: last.solvent_type || f.solvent,
+    models:[...last.models], esd:last.esd, color:last.color, gun1:last.gun1, gun2:last.gun2,
     solvPart: last.solv_part || '', hardPart: last.hard_part || ''});
   setLotDefaults();
   const lp = M.parts[f.part]; if(lp){ sel = { vendor: lp.v || '', type: typeOf(lp) || sel.type }; saveSel(); }
   selEditing = false;
   auto = new Set(['temp', 'vendor', 'lot', 'drums', 'total', 'models', 'color', 'esd', 'solvPart', 'hardPart']);
+  setSolventFor(f.part);
   touched = {solv:true, hard:true};
   render(); toast('已帶入上一筆，請實測粘度、阻抗值並確認桶號 Copied — measure viscosity & resistance, check drum');
 };
@@ -1085,7 +1107,6 @@ $('btnSave').onclick = async () => {
   if(!op){ toast('請先選擇操作人員 Select operator first'); await chooseOp(); if(!op) return; }
   const miss = [];
   if(!f.part) miss.push('件號 Part'); if(!f.lot) miss.push('批號 Lot'); if(num(f.main) === null) miss.push('主劑 Base');
-  if(!f.solvent) miss.push('溶劑種類 Solvent type');
   if(!tempOk()) miss.push('確認今天溫度 Confirm temp.');
   if(num(f.visc) === null) miss.push('粘度 Viscosity'); if(!f.models.length) miss.push('車型 Car model'); if(!f.color) miss.push('顏色 Color');
   if(miss.length){ toast('還缺 Missing：' + miss.join('、')); return; }
@@ -1111,7 +1132,7 @@ $('btnSave').onclick = async () => {
     await Store.set('localMaster', LM);
   }
   lastTemp = f.temp; await Store.set('lastTemp', lastTemp);
-  lastSolvent = f.solvent; await Store.set('lastSolvent', lastSolvent);
+  solvByPart[String(f.part).trim().toUpperCase()] = f.solvent; await Store.set('solventByPart', solvByPart);
   if(warns.length) setTimeout(() => toast('已儲存，請留意 Saved, note：' + warns.map(w => w.replace(/<[^>]+>.*?<\/span>/g, '').trim()).join('；')), 2300);
   const count = records.filter(r => r.date === today()).length;
   f = fresh(); auto = new Set(['temp']); touched = {solv:false, hard:false}; selEditing = false; render(); drawList();
@@ -1344,8 +1365,9 @@ $('btnHelp').onclick = () => {
     <div class="list"><ol>
       <li>點頂部 👤 選操作人員（找不到工號也可直接輸入），之後會記住。<span class="en">Tap 👤 at the top to pick the operator (you may type an ID not in the list). It is remembered.</span></li>
       <li>選廠商、種類，再點件號（可輸入件號任何一段或顏色搜尋）。批號、桶號、顏色、車型會依上一筆自動帶入（紫色斜體），可修改；用完一桶按「換下一桶」。<span class="en">Pick vendor and type, then tap a part (search by any part of the number or by color). Lot, drum, color and models are filled from the last entry (purple italic) and can be changed. Tap "Next drum" when a drum is finished.</span></li>
-      <li>輸入主劑（可點快捷重量），溶劑與硬化劑依標準比例自動算出；選溶劑種類，有加調整劑再展開「＋調整劑」。<span class="en">Enter the base weight (or tap a quick weight); solvent and hardener are calculated by the standard ratio. Pick the solvent type; open "Additives" only if you added any.</span></li>
-      <li>實測粘度、阻抗值（不會自動帶入），每天第一筆確認塗料溫度，選車型、顏色後按「儲存這筆」。超出標準時須選異常原因。<span class="en">Measure viscosity and resistance (never auto-filled), confirm paint temperature for the first entry of the day, pick models and color, then tap "Save". If a value is out of standard, choose a reason.</span></li>
+      <li>輸入主劑（可點快捷重量），溶劑與硬化劑依標準比例自動算出；有加調整劑再展開「＋調整劑」。<span class="en">Enter the base weight (or tap a quick weight); solvent and hardener are calculated by the standard ratio. Open "Additives" only if you added any.</span></li>
+      <li>溶劑種類是選填：同一個件號會帶入上次選的種類（紫色斜體），上次沒選就不帶入；不會沿用別的件號。沒選時，「異常規則」中指定溶劑種類的規則不檢查，全部適用的規則照常檢查。<span class="en">Solvent type is optional. The type last chosen for the same part is filled in (purple italic); nothing is filled if none was chosen, and other parts' choices are never used. When left blank, rules for a specific solvent type are skipped; rules for all types still apply.</span></li>
+      <li>已選的按鈕（溶劑種類、阻抗值、主劑快捷重量、異常原因）再點一次就取消。必填欄位取消後，儲存時會提示「還缺」。<span class="en">Tap a selected button (solvent type, resistance, quick weight, reason) again to clear it. If a required field is cleared, Save will show what is missing.</span></li>      <li>實測粘度、阻抗值（不會自動帶入），每天第一筆確認塗料溫度，選車型、顏色後按「儲存這筆」。超出標準時須選異常原因。<span class="en">Measure viscosity and resistance (never auto-filled), confirm paint temperature for the first entry of the day, pick models and color, then tap "Save". If a value is out of standard, choose a reason.</span></li>
       <li>沒有網路也能記錄，資料存在平板上。回到有網路的地方按「上傳」，會上傳紀錄並更新主檔、員工名單與異常規則。<span class="en">Works offline; records stay on this tablet. When online, tap "Upload" to send records and refresh master data, roster and rules.</span></li>
     </ol></div></div>`;
   document.body.appendChild(ov);
@@ -1391,7 +1413,7 @@ $('btnSet').onclick = () => {
   records = await Store.all();   // 舊版存的紀錄原樣保留（同一個資料庫、同一個版本，沒有升級動作）
   SM = (await Store.get('master')) || null;
   LM = { parts: {}, lots: [], totals: [], vendors: [], models: [], colors: [], ...((await Store.get('localMaster')) || {}) };
-  lastSolvent = (await Store.get('lastSolvent')) || '';
+  solvByPart = (await Store.get('solventByPart')) || {};   // 舊版的 'lastSolvent'（上一筆）不再使用
   tempConfirmedOn = (await Store.get('tempConfirmedOn')) || '';
   sel = { vendor: '', type: '底漆', ...((await Store.get('partSel')) || {}) };
   roster = (await Store.get('roster')) || null;
