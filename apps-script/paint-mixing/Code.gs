@@ -15,8 +15,9 @@
  * 塗料主檔、批號主檔、下拉選單：主資料，由你在 Sheet 維護；第一次由前端內嵌 MASTER 匯入（只匯入一次，
  *   分頁已有資料就不匯入）。平板現場新增的件號／批號／車型／顏色／廠商在上傳時補在最後
  *   （來源＝現場新增；下拉選單沒有來源欄，改用黃底＋註解「現場新增 日期」），已存在的不重複新增、不覆蓋你改過的值。
- * 歷史紀錄、歷史疑似錯字件號、歷史匯入說明：手動匯入的舊資料，只供人工查詢。本程式一律只以上面的分頁名稱存取
- *   （不用 getSheets() 掃全部分頁），上傳、主檔下載、setupSheets、批號庫存都不讀不寫這三個分頁，也不計入庫存。
+ * 歷史紀錄、歷史疑似錯字件號、歷史匯入說明：手動匯入的舊資料。本程式一律只以分頁名稱存取（不用 getSheets() 掃全部分頁），
+ *   上傳、主檔下載、setupSheets、批號庫存都不讀不寫這三個分頁，也不計入庫存；只有查詢頁的唯讀 query 會讀
+ *   「歷史紀錄」「歷史疑似錯字件號」（「歷史匯入說明」不讀）。
  *
  * ── API ───────────────────────────────────────────────────
  * GET  ?action=master → {ok, needsSeed, serverTime, parts:[…], lots:[…], options:{vendors, models, colors, solvents},
@@ -33,6 +34,11 @@
  *      → {ok:true, added:{parts, lots, options}}
  *      {action:'seedMaster', master:<前端內嵌 MASTER>} → {ok:true, seeded:{…}} 或 {ok:true, skipped:true}
  *      {action:'updateStock'} → 重算並覆寫「批號庫存」分頁 → {ok:true, rows}
+ *      {action:'query', key, sheet:'mix'|'drum'|'stock'|'hist'|'typo', offset, limit}
+ *      → {ok:true, sheet, header:[…], rows:[[顯示值…]], total, offset, next}   查詢頁（paint-query.html）專用，唯讀
+ *        每批最多 2000 列，next 為下一批的 offset（沒有了是 null）；不取 ScriptLock，不建立分頁、不寫入任何儲存格。
+ *        key 必須等於指令碼屬性 PAINT_QUERY_KEY（未設定時一律拒絕）→ 錯誤回 {ok:false, auth:true, error}
+ *        平板的上傳與同步不需要 key，行為不變。
  *
  * 桶號：「調漆紀錄」桶號欄只存第幾桶，多桶用「、」連接（例 3、4），總桶數另存在最右邊的「總桶數」欄；
  *       第一版的舊資料（例 012/013）不改，彙總時以「桶號明細」逐桶計算。單桶且沒填該桶用量時，該桶用量＝主劑用量。
@@ -58,6 +64,13 @@ var SHEET_LOTS = '批號主檔';
 var SHEET_OPTIONS = '下拉選單';
 var SHEET_STOCK = '批號庫存';
 var SHEET_RULES = '異常規則';
+var SHEET_HIST = '歷史紀錄';
+var SHEET_TYPO = '歷史疑似錯字件號';
+
+// 查詢頁可讀的分頁（唯讀）；其他分頁一律拒絕
+var QUERY_SHEETS = { mix: SHEET_MIX, drum: SHEET_DRUM, stock: SHEET_STOCK, hist: SHEET_HIST, typo: SHEET_TYPO };
+var QUERY_MAX_ROWS = 2000;
+var PROP_QUERY_KEY = 'PAINT_QUERY_KEY';
 
 // 調漆紀錄：表頭 ↔ 紀錄 key（前 21 欄為第一版欄位，新欄位一律加在最後）
 var MIX_FIELDS = [
@@ -222,6 +235,14 @@ function doPost(e) {
     return json_({ ok: false, error: 'body 不是有效的 JSON' });
   }
   var action = params.action || params.type || '';
+  // 查詢頁的唯讀讀取：不取 ScriptLock（不會讓平板上傳等待），不寫入任何分頁
+  if (action === 'query') {
+    try {
+      return json_(query_(params));
+    } catch (qErr) {
+      return json_({ ok: false, error: errMsg_(qErr) });
+    }
+  }
   var handler;
   switch (action) {
     case 'paintMix': handler = function () { return paintMix_(params.record || params.data || params); }; break;
@@ -244,6 +265,29 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ============================================================
+ * query：查詢頁分批讀取（唯讀，呼叫端不持有 ScriptLock）
+ * ============================================================ */
+function query_(p) {
+  var want = PropertiesService.getScriptProperties().getProperty(PROP_QUERY_KEY);
+  if (!want) return { ok: false, auth: true, error: '尚未設定查詢密碼（指令碼屬性 ' + PROP_QUERY_KEY + '）' };
+  if (str_(p.key) !== String(want).trim()) return { ok: false, auth: true, error: '查詢密碼錯誤' };
+  var name = QUERY_SHEETS[p.sheet];
+  if (!name) return { ok: false, error: '不提供這個資料表：' + str_(p.sheet) };
+
+  var sh = SpreadsheetApp.getActive().getSheetByName(name);   // 只讀；分頁不存在就回空的，不建立
+  if (!sh) return { ok: true, sheet: p.sheet, header: [], rows: [], total: 0, offset: 0, next: null, serverTime: nowStr_() };
+  var lastRow = sh.getLastRow(), lastCol = sh.getLastColumn();
+  var total = lastCol ? Math.max(0, lastRow - 1) : 0;
+  var offset = Math.max(0, Math.floor(Number(p.offset) || 0));
+  var limit = Math.min(QUERY_MAX_ROWS, Math.max(1, Math.floor(Number(p.limit) || QUERY_MAX_ROWS)));
+  var header = lastCol ? sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(str_) : [];
+  var n = Math.max(0, Math.min(limit, total - offset));
+  var rows = n ? sh.getRange(offset + 2, 1, n, lastCol).getDisplayValues() : [];
+  return { ok: true, sheet: p.sheet, header: header, rows: rows, total: total, offset: offset,
+    next: offset + n < total ? offset + n : null, serverTime: nowStr_() };
 }
 
 /* ============================================================
