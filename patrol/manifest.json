@@ -1,0 +1,16 @@
+{
+  "name": "工廠巡檢",
+  "short_name": "工廠巡檢",
+  "id": "./patrol.html",
+  "start_url": "./patrol.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "zh-Hant",
+  "theme_color": "#1f7a4d",
+  "background_color": "#eef1f3",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

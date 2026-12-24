@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>工廠巡檢</title>
+<meta name="theme-color" content="#1f7a4d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="工廠巡檢">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="patrol-common.css">
+<style>
+:root{--late:#b3261e;--late-bg:#fde8e6;--note:#7a5a00;--note-bg:#fff6d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--late:#ff8a80;--late-bg:#3d1c1a;--note:#f0d070;--note-bg:#3a3214}}
+:root[data-theme="dark"]{--late:#ff8a80;--late-bg:#3d1c1a;--note:#f0d070;--note-bg:#3a3214}
+.main{max-width:1280px;margin:0 auto;padding:16px}
+.btn.op{font-weight:700;border-color:var(--accent);color:var(--accent)}
+.btn.op.missing{background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.btn.op .nf{color:var(--warn);font-size:16px;font-weight:600}
+@media (max-width:599px){.top h1{display:none}}
+.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 6px;padding:4px 16px 24px;font-size:16px;color:var(--ink2)}
+.foot .lnk{min-height:44px;padding:0 6px;border:0;background:none;font-size:16px;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer;display:inline-flex;align-items:center}
+.foot .lnk .en{font-size:14px;margin-left:4px}
+.foot .dot{opacity:.6}
+/* 今日清單 */
+.routes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.routes .chip{font-size:18px}
+.prog{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin-bottom:12px}
+.prog b{font-size:26px}
+.prog .dl{font-size:18px;color:var(--ink2)}
+.prog .dl.late{color:var(--late);font-weight:700}
+.btn.scan{width:100%;min-height:88px;font-size:28px;border-radius:16px;margin-bottom:16px;display:flex;align-items:center;justify-content:center;gap:12px}
+.btn.scan .en{font-size:18px}
+.resume{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--note-bg);color:var(--note);border-radius:12px;padding:10px 14px;margin-bottom:12px;font-weight:600}
+.resume span{flex:1 1 220px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.card{display:flex;gap:12px;align-items:flex-start;text-align:left;min-height:84px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);
+  background:var(--surface);cursor:pointer;width:100%;min-width:0}
+.card .n{flex:none;width:40px;height:40px;border-radius:50%;background:var(--bg);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:800}
+.card .b{flex:1;min-width:0;overflow-wrap:anywhere}
+.card .nm{font-size:20px;font-weight:700;line-height:1.25}
+.card .ar{font-size:16px;color:var(--ink2)}
+.card .stt{font-size:16px;margin-top:4px;font-weight:600}
+.card.done{background:var(--ok-bg);border-color:transparent}
+.card.done .n{background:var(--ok);color:#fff;border-color:var(--ok)}
+.card.done .stt{color:var(--ok)}
+.card.ng .stt .ngc{color:var(--late)}
+.card.late{border-color:var(--late);background:var(--late-bg)}
+.card.late .stt{color:var(--late)}
+.card.next{border-color:var(--accent);border-width:3px}
+.card.next .n{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.card .tg{display:inline-block;font-size:14px;padding:1px 8px;border-radius:999px;margin:4px 4px 0 0;font-weight:700}
+.card .tg.next{background:var(--accent);color:var(--accent-ink)}
+.card .tg.notab{border:1px solid var(--warn);color:var(--warn)}
+/* 掃碼 */
+.scanbox{background:#000;width:100%;max-width:720px;height:100%;max-height:100vh;display:flex;flex-direction:column;color:#fff}
+@media (min-width:900px){.scanbox{height:90vh;border-radius:18px;overflow:hidden}}
+.scanbox header{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#111}
+.scanbox header h3{flex:1;margin:0;font-size:19px}
+.scanbox .vid{flex:1;position:relative;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.scanbox video{width:100%;height:100%;object-fit:cover}
+.scanbox .aim{position:absolute;width:62%;max-width:340px;aspect-ratio:1;border:4px solid rgba(255,255,255,.85);border-radius:18px;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
+.scanbox .msg{padding:10px 16px;min-height:52px;font-size:18px;font-weight:600;text-align:center}
+.scanbox .msg.bad{background:var(--warn-bg);color:var(--warn)}
+.scanbox .why{padding:24px 16px;font-size:18px;line-height:1.6;text-align:center}
+.scanbox footer{padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:#111}
+.scanbox footer .btn{width:100%;min-height:64px;font-size:22px}
+.scanbox .btn{color:var(--ink)}
+/* 站點點檢 */
+.vhead{display:flex;gap:8px 16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:10px}
+.vhead .t{flex:1 1 300px;min-width:0}
+.vhead h2{margin:0;font-size:26px;line-height:1.2;overflow-wrap:anywhere}
+.vhead h2 .en{font-size:16px;display:block}
+.vhead .meta{font-size:16px;color:var(--ink2);margin-top:4px}
+.vhead .desc{font-size:17px;margin-top:6px;white-space:pre-line}
+.vhead .desc .en{display:block}
+.vhead .tools{display:flex;gap:8px;flex-wrap:wrap}
+.notab{background:var(--warn-bg);color:var(--warn);border:2px solid var(--warn);border-radius:12px;padding:10px 14px;font-weight:700;font-size:19px;margin-bottom:10px}
+.issues{background:var(--note-bg);color:var(--note);border-radius:12px;padding:10px 14px;margin-bottom:10px}
+.issues b{display:block;margin-bottom:4px}
+.issues ul{margin:0;padding-left:20px}
+.issues li{margin:2px 0;font-size:17px}
+.vgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media (orientation:landscape) and (min-width:900px){
+  .vgrid{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}
+  .vphoto{position:sticky;top:calc(var(--topH,70px) + 12px)}
+}
+.vphoto{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:8px;text-align:center}
+.vphoto .nophoto{padding:24px 8px;color:var(--ink2)}
+.vphoto .zoomtip{font-size:15px;color:var(--ink2);margin-top:4px}
+.photo{position:relative;display:inline-block;max-width:100%;vertical-align:top}
+.photo img{display:block;max-width:100%;max-height:70vh;cursor:zoom-in}
+.mk{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid #fff;padding:0;
+  background:var(--accent);color:#fff;font-weight:800;font-size:19px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 6px rgba(0,0,0,.45);cursor:pointer}
+.mk.ok{background:var(--ok)} .mk.ng{background:var(--late)}
+.zoom{position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.9);overflow:auto;display:flex;flex-direction:column}
+.zoom header{display:flex;justify-content:flex-end;padding:8px 12px;position:sticky;top:0}
+.zoom .photo{margin:0 auto}
+.zoom .photo img{max-height:none;width:min(100vw,1600px);cursor:default}
+.item{background:var(--surface);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;transition:background .4s}
+.item.flash{background:var(--note-bg)}
+.item.miss{border-color:var(--late);border-width:3px}
+.item .ih{display:flex;gap:10px;align-items:flex-start}
+.item .no{flex:none;width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:18px}
+.item .nm{flex:1;min-width:0;overflow-wrap:anywhere}
+.item .nm b{font-size:21px;line-height:1.3}
+.item .nm .en{display:block}
+.item .std{font-size:17px;color:var(--ink2);margin-top:2px}
+.item .std .en{display:block}
+.item .last{display:inline-block;background:var(--note-bg);color:var(--note);border:1px solid var(--note);border-radius:999px;font-size:14px;font-weight:700;padding:1px 8px;margin-top:4px}
+.item .res{font-weight:800;font-size:18px;padding:2px 10px;border-radius:8px;white-space:nowrap}
+.res.OK{background:var(--ok-bg);color:var(--ok)} .res.NG{background:var(--late-bg);color:var(--late)}
+.okng{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.okng .chip{min-height:64px;font-size:24px}
+.okng .chip.ok[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
+.okng .chip.ng[aria-pressed="true"]{background:var(--late);border-color:var(--late);color:#fff}
+.numrow{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.numrow input{flex:1 1 140px;width:140px;font-size:26px;font-weight:700}
+.numrow .unit{font-size:20px;font-weight:600}
+.numrow .rng{font-size:16px;color:var(--ink2);flex-basis:100%}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.opts .chip{font-size:20px}
+.pics{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.pic{position:relative;width:96px;height:96px;border-radius:10px;overflow:hidden;border:1.5px solid var(--line);background:var(--bg)}
+.pic img{width:100%;height:100%;object-fit:cover;display:block}
+.pic button{position:absolute;top:0;right:0;width:44px;height:44px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:20px;border-radius:0 0 0 10px;cursor:pointer}
+.need{font-size:15px;color:var(--late);font-weight:700}
+.item textarea.fld{min-height:72px;margin-top:8px}
+.missmsg{color:var(--late);font-weight:700;font-size:17px;margin-top:8px}
+.vfoot{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+.vfoot .primary{flex:1 1 260px;min-height:72px;font-size:24px}
+/* 上傳面板 */
+.pend{border-bottom:1px solid var(--line);padding:8px 0}
+.pend .e{color:var(--warn);font-size:16px}
+.help ol{padding-left:22px;margin:6px 0}
+.help li{margin:0 0 14px;font-size:18px}
+.help li .en{display:block;margin-top:2px}
+.confirm-op{font-size:22px;font-weight:700;margin:12px 0}
+</style>
+</head>
+<body>
+<div id="banner" class="banner" hidden></div>
+<div class="top" id="top">
+  <h1 class="stk">工廠巡檢 <span class="en">Factory Patrol</span></h1>
+  <button class="btn small op" id="btnOp"></button>
+  <span class="pill status stk"><span><span class="sp" id="netPill"></span>｜<span class="sp" id="syncPill"></span></span><span class="en" id="statusEn"></span></span>
+  <button class="btn small" id="btnSync"></button>
+</div>
+
+<main class="main">
+  <section id="listView">
+    <div class="resume" id="resume" hidden></div>
+    <div class="routes" id="routes" hidden></div>
+    <div class="prog"><b id="progTxt"></b><span class="dl" id="dlTxt"></span></div>
+    <button class="btn primary scan" id="btnScan">📷 掃碼 <span class="en">Scan</span></button>
+    <div class="cards" id="cards"></div>
+  </section>
+  <section id="visitView" hidden></section>
+</main>
+<footer class="foot">
+  <button class="lnk" id="btnHelp">說明 <span class="en">Help</span></button><span class="dot">・</span>
+  <a class="lnk" href="patrol-admin.html">站點設定 <span class="en">Setup</span></a><span class="dot">・</span>
+  <span id="dataPill"></span>
+</footer>
+<input type="file" accept="image/*" capture="environment" id="inPhoto" hidden>
+
+<script src="patrol-config.js"></script>
+<script src="patrol-common.js"></script>
+<script>
+/* ============================================================
+ * 巡檢頁（平板在現場沒有網路，所有點檢都先存平板，有網路再上傳）
+ * kv 'config'      上次下載的 action=config（只有啟用中的），離線用這份
+ * kv 'visitDraft'  進行中的那一站：到站時就固定巡檢單 id、到站時間、站點與項目快照；每次變動都存
+ *                  （drafts store 是站點設定頁的站點草稿，這裡不用，避免混在一起）
+ * visits store     完成的巡檢單；synced=true 代表伺服器回 saved/skipped。保留 30 天
+ * photos store     點檢照片 {id, visitId, itemId, date, name, blob, fileId}；id/date/name 拍照時就固定，重送不變
+ * ============================================================ */
+const KEEP_DAYS = 30, MAX_PICS = 3;
+let cfg = null, visits = [], draft = null, curRoute = '', deviceId = '';
+let opConfirmedOn = '', nextHint = '', syncing = false, lastSync = null;
+const num = v => { const t = String(v ?? '').trim().replace(',', '.'); if(t === '') return null; const n = Number(t); return isFinite(n) ? n : null; };
+const hm = s => String(s || '').slice(11, 16);
+const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+
+/* ---------- 資料 ---------- */
+const activeRoutes = () => cfg ? cfg.routes.filter(r => r.on !== false) : [];
+const routeOf = id => cfg && cfg.routes.find(r => r.id === id);
+const stationOf = id => cfg && cfg.stations.find(s => s.id === id && s.on !== false);
+const routeStations = rid => cfg ? cfg.stations.filter(s => s.on !== false && s.routeId === rid).sort((a, b) => (a.seq ?? 9999) - (b.seq ?? 9999)) : [];
+const itemsOf = sid => cfg ? cfg.items.filter(i => i.stationId === sid && i.on !== false).sort((a, b) => a.no - b.no) : [];
+const pendingVisits = () => visits.filter(v => !v.synced);
+// 今天的巡檢：config.today（serverTime 是今天才採用）＋平板上今天的紀錄，用 visitId 去重
+function todayDone(){
+  const m = new Map();
+  if(cfg && String(cfg.serverTime || '').slice(0, 10) === today()) (cfg.today || []).forEach(t => m.set(t.visitId, { ...t }));
+  visits.filter(v => v.date === today()).forEach(v => m.set(v.id, { visitId: v.id, stationId: v.stationId, finishAt: v.finishAt,
+    empId: v.empId, empName: v.empName, ng: v.items.filter(i => i.result === 'NG').length }));
+  const by = {};
+  m.forEach(t => { if(!by[t.stationId] || String(t.finishAt) > String(by[t.stationId].finishAt)) by[t.stationId] = t; });
+  return by;
+}
+const pastDeadline = r => !!(r && /^\d{1,2}:\d{2}$/.test(r.deadline || '') && nowHM() > r.deadline.padStart(5, '0'));
+
+/* ---------- 頂列 ---------- */
+function drawOp(){
+  const b = $('btnOp');
+  b.classList.toggle('missing', !op);
+  if(!op){ b.innerHTML = '<span class="stk">👤 選擇巡檢人員 <span class="en">Select inspector</span></span>'; return; }
+  const name = opName(op.id) || op.name;
+  b.innerHTML = name ? `<span class="stk">👤 ${esc(op.id)} ${esc(name)} <span class="en">Inspector</span></span>`
+    : `<span class="stk"><span>👤 ${esc(op.id)} <span class="nf">查無工號</span></span><span class="en">ID not found</span></span>`;
+}
+function drawTop(){
+  const on = isOnline(), p = $('netPill'), n = pendingVisits().length;
+  p.className = 'sp ' + (on ? 'online' : 'offline'); p.textContent = on ? '● 線上' : '○ 離線';
+  const sp = $('syncPill'); sp.className = 'sp ' + (n ? 'pending' : 'clear');
+  sp.textContent = syncing ? '上傳中…' : n ? `${n} 站待上傳` : '全部已上傳';
+  $('statusEn').textContent = `${on ? 'Online' : 'Offline'} | ${syncing ? 'Uploading…' : n ? n + ' pending' : 'All uploaded'}`;
+  $('btnSync').innerHTML = `<span class="stk">${n ? `上傳（${n}）` : '上傳'} <span class="en">Upload</span></span>`;
+  $('dataPill').innerHTML = cfg ? `站點資料更新於 ${esc(fmtTime(cfg.at))} <span class="en">Data updated</span>` : '尚未下載站點資料 <span class="en">No data yet</span>';
+  const b = $('banner');
+  b.hidden = !!cfg;
+  b.innerHTML = '還沒有站點資料：請先在有網路的地方開啟一次這個頁面。<span class="en">No station data yet — open this page once while online.</span>';
+  document.documentElement.style.setProperty('--topH', $('top').getBoundingClientRect().height + 'px');
+}
+$('btnOp').onclick = () => chooseOp();
+window.addEventListener('resize', drawTop);
+
+/* ---------- 今日清單 ---------- */
+function drawList(){
+  drawTop();
+  const rs = activeRoutes();
+  if(!rs.some(r => r.id === curRoute)) curRoute = rs.length ? rs[0].id : '';
+  const rbox = $('routes');
+  rbox.hidden = rs.length <= 1;          // 啟用中的路線超過一條才顯示
+  rbox.innerHTML = rs.map(r => `<button class="chip" data-r="${esc(r.id)}" aria-pressed="${r.id === curRoute}">${esc(r.name)}${r.en ? ` <span class="en">${esc(r.en)}</span>` : ''}</button>`).join('');
+  rbox.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { curRoute = b.dataset.r; Store.set('route', curRoute); nextHint = ''; drawList(); });
+  const r = routeOf(curRoute), list = routeStations(curRoute), done = todayDone(), late = pastDeadline(r);
+  const n = list.filter(s => done[s.id]).length;
+  $('progTxt').innerHTML = `今日 ${n}／${list.length} 站 <span class="en">Today ${n}/${list.length}</span>`;
+  $('dlTxt').className = 'dl' + (late && n < list.length ? ' late' : '');
+  $('dlTxt').innerHTML = r ? `${esc(r.freq || '')}${r.deadline ? `・截止 ${esc(r.deadline)} <span class="en">Due ${esc(r.deadline)}</span>` : ''}` : '';
+  // 進行中的那一站
+  const rb = $('resume');
+  rb.hidden = !draft;
+  if(draft){
+    rb.innerHTML = `<span>「${esc(draft.station.name)}」點檢中，還沒完成 <span class="en">In progress — not finished</span></span>
+      <button class="btn small primary" id="btnResume">繼續 <span class="en">Continue</span></button>`;
+    $('btnResume').onclick = () => showVisit();
+  }
+  if(!cfg){ $('cards').innerHTML = ''; return; }
+  if(!list.length){ $('cards').innerHTML = '<div class="empty-note">這條路線沒有站點 <span class="en">No stations</span></div>'; return; }
+  $('cards').innerHTML = list.map((s, i) => {
+    const d = done[s.id];
+    const cls = d ? 'done' + (d.ng ? ' ng' : '') : late ? 'late' : '';
+    const st = d ? `✓ ${esc(hm(d.finishAt))} ${esc(d.empName || d.empId || '')}${d.ng ? `・<span class="ngc">NG ${d.ng} 項</span>` : ''} <span class="en">Done</span>`
+      : late ? '未巡・已過截止 <span class="en">Not done · overdue</span>' : '未巡 <span class="en">Not done</span>';
+    return `<button class="card ${cls}${s.id === nextHint ? ' next' : ''}" data-s="${esc(s.id)}">
+      <span class="n">${i + 1}</span><span class="b"><span class="nm">${esc(s.name)}</span>${s.en ? ` <span class="en">${esc(s.en)}</span>` : ''}
+      <div class="ar">${esc(s.area || '')}</div><div class="stt">${st}</div>
+      ${s.id === nextHint ? '<span class="tg next">下一站 Next</span>' : ''}${s.tabletOk === false ? '<span class="tg notab">平板勿帶入 No tablet</span>' : ''}</span></button>`;
+  }).join('');
+  $('cards').querySelectorAll('[data-s]').forEach(b => b.onclick = () => startVisit(b.dataset.s, '手動'));
+}
+
+/* ---------- 開始點檢 ---------- */
+// 每天第一站開始前確認一次操作人員是本人
+function confirmOp(){
+  return new Promise(resolve => {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="確認巡檢人員"><header><h3>今天第一站：確認巡檢人員 <span class="en">Confirm inspector</span></h3></header>
+      <div class="list"><p>請確認是本人在巡檢。<span class="en">Please confirm you are this person.</span></p>
+      <div class="confirm-op">👤 ${esc(op.id)} ${esc(opName(op.id) || op.name || '')}</div></div>
+      <footer><button class="btn" data-chg>換人 <span class="en">Change</span></button><button class="btn primary" data-ok>是我 <span class="en">It's me</span></button></footer></div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('[data-ok]').onclick = () => { ov.remove(); resolve(true); };
+    ov.querySelector('[data-chg]').onclick = async () => { ov.remove(); resolve(await chooseOp()); };
+  });
+}
+async function ensureOp(){
+  if(!op && !(await chooseOp())) return false;
+  if(opConfirmedOn !== today()){
+    if(!(await confirmOp())) return false;
+    opConfirmedOn = today(); await Store.set('opConfirmedOn', opConfirmedOn);
+  }
+  return !!op;
+}
+async function startVisit(sid, by){
+  const s = stationOf(sid);
+  if(!s){ toast('不是巡檢站點 Not a patrol station'); return; }
+  if(draft && draft.station.id === s.id){ showVisit(); return; }
+  if(draft){
+    if(!confirm(`「${draft.station.name}」還沒完成，要放棄並改巡「${s.name}」嗎？\n"${draft.station.name}" is not finished. Discard it?`)){ showVisit(); return; }
+    await discardDraft();
+  }
+  if(!(await ensureOp())){ toast('請先選擇巡檢人員 Select inspector first'); return; }
+  const d = todayDone()[s.id];
+  if(d && !confirm(`「${s.name}」今天 ${hm(d.finishAt)} 已由 ${d.empName || d.empId} 巡過，要再巡一次嗎？\nAlready done today. Inspect again?`)) return;
+  const list = routeStations(s.routeId), r = routeOf(s.routeId);
+  draft = {
+    id: uid(), date: today(), arriveAt: nowStr(), arriveBy: by,
+    routeId: s.routeId, routeName: r ? r.name : '', pos: list.findIndex(x => x.id === s.id) + 1, total: list.length,
+    station: { id: s.id, name: s.name, en: s.en, area: s.area, desc: s.desc, descEn: s.descEn, tabletOk: s.tabletOk !== false, photo: s.photo },
+    items: itemsOf(s.id).map(i => ({ id: i.id, no: i.no, x: i.x, y: i.y, name: i.name, en: i.en, std: i.std, stdEn: i.stdEn,
+      type: i.type, options: i.options || [], normal: i.normal || [], lo: i.lo, hi: i.hi, unit: i.unit })),
+    issues: (cfg.issues || []).filter(x => x.stationId === s.id),
+    answers: {}
+  };
+  await saveDraft();
+  showVisit();
+}
+const saveDraft = () => draft ? Store.set('visitDraft', draft) : Store.set('visitDraft', null);
+async function discardDraft(){
+  if(!draft) return;
+  for(const a of Object.values(draft.answers)) for(const pid of a.photos || []) await Store.del('photos', pid);
+  draft = null; await saveDraft();
+}
+
+/* ---------- 掃碼 ---------- */
+let scan = null;   // { ov, stream, timer }
+function stopScan(){
+  if(!scan) return;
+  clearTimeout(scan.timer);
+  if(scan.stream) scan.stream.getTracks().forEach(t => t.stop());
+  scan.ov.remove(); scan = null;
+}
+function parseCode(text){
+  const t = String(text || '').trim();
+  try{ const u = new URL(t); return (u.searchParams.get('s') || '').trim(); }catch(e){ return t; }
+}
+async function manualPick(){
+  const list = cfg ? (activeRoutes().length > 1 ? cfg.stations.filter(s => s.on !== false) : routeStations(curRoute)) : [];
+  const done = todayDone();
+  const r = await pick({ title: '手動選站 <span class="en">Choose station</span>', placeholder: '輸入站名或區域 Search name / area',
+    options: list.map(s => ({ value: s.id, html: esc(s.name) + (s.en ? ` <span class="en">${esc(s.en)}</span>` : ''), sub: (s.area || '') + (done[s.id] ? ' ✓' : '') })),
+    empty: cfg ? '' : '尚未下載站點資料 No station data' });
+  if(r) startVisit(r[0], '手動');
+}
+$('btnScan').onclick = openScan;
+async function openScan(){
+  stopScan();
+  const ov = document.createElement('div'); ov.className = 'ov';
+  ov.innerHTML = `<div class="scanbox" role="dialog" aria-label="掃碼"><header><h3>掃描站點 QR <span class="en">Scan station QR</span></h3>
+    <button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
+    <div class="vid" data-vid><div class="why">開啟鏡頭中… <span class="en">Starting camera…</span></div></div>
+    <div class="msg" data-msg></div>
+    <footer><button class="btn" data-man>手動選站 <span class="en">Choose manually</span></button></footer></div>`;
+  document.body.appendChild(ov);
+  scan = { ov, stream: null, timer: 0 };
+  const me = scan, vid = ov.querySelector('[data-vid]'), msg = ov.querySelector('[data-msg]');
+  ov.querySelector('[data-x]').onclick = stopScan;
+  ov.querySelector('[data-man]').onclick = () => { stopScan(); manualPick(); };
+  const noScan = why => { if(scan !== me) return; if(me.stream){ me.stream.getTracks().forEach(t => t.stop()); me.stream = null; }
+    vid.innerHTML = `<div class="why">${why}<br>請按下方「手動選站」。<span class="en">Please tap "Choose manually" below.</span></div>`; };
+  let ok = false;
+  try{ ok = 'BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code'); }catch(e){ ok = false; }
+  if(scan !== me) return;
+  if(!ok) return noScan('這台裝置的瀏覽器不支援掃 QR。<span class="en">This browser cannot scan QR codes.</span>');
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return noScan('這個瀏覽器不能使用鏡頭。<span class="en">Camera is not available.</span>');
+  let stream;
+  try{ stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }); }
+  catch(e){
+    return noScan(e && e.name === 'NotAllowedError' ? '沒有鏡頭權限：請在瀏覽器設定允許使用相機。<span class="en">Camera permission denied.</span>'
+      : '找不到可用的鏡頭。<span class="en">No camera found.</span>');
+  }
+  if(scan !== me){ stream.getTracks().forEach(t => t.stop()); return; }   // 開鏡頭期間已經關掉畫面
+  me.stream = stream;
+  vid.innerHTML = '<video playsinline muted autoplay></video><div class="aim"></div>';
+  const v = vid.querySelector('video'); v.srcObject = stream;
+  try{ await v.play(); }catch(e){}
+  const det = new BarcodeDetector({ formats: ['qr_code'] });
+  let lastBad = '';
+  const tick = async () => {
+    if(scan !== me) return;
+    try{
+      if(v.readyState >= 2){
+        const codes = await det.detect(v);
+        if(scan !== me) return;
+        for(const c of codes){
+          const sid = parseCode(c.rawValue);
+          if(stationOf(sid)){
+            try{ navigator.vibrate && navigator.vibrate(150); }catch(e){}
+            stopScan(); startVisit(sid, '掃碼'); return;
+          }
+          if(c.rawValue !== lastBad){ lastBad = c.rawValue; msg.className = 'msg bad'; msg.innerHTML = '不是巡檢站點，請掃站點上的 QR <span class="en">Not a patrol station</span>'; }
+        }
+      }
+    }catch(e){ /* 偵測偶爾失敗，繼續掃 */ }
+    me.timer = setTimeout(tick, 200);
+  };
+  tick();
+}
+// 離開畫面一定要停掉鏡頭
+document.addEventListener('visibilitychange', () => { if(document.hidden) stopScan(); else syncAll(); });
+window.addEventListener('pagehide', stopScan);
+
+/* ---------- 站點點檢 ---------- */
+const ans = id => draft.answers[id] || (draft.answers[id] = { result: '', value: '', choice: '', note: '', photos: [] });
+const lastIssue = id => draft.issues.find(x => x.itemId === id);
+function judge(it, a){
+  if(it.type === '數值'){
+    const v = num(a.value), lo = num(it.lo), hi = num(it.hi);
+    if(v === null || (lo === null && hi === null)) return '';
+    return (lo !== null && v < lo) || (hi !== null && v > hi) ? 'NG' : 'OK';   // 等於界限算 OK
+  }
+  if(it.type === '選單'){
+    if(!a.choice || !it.normal.length) return '';
+    return it.normal.includes(a.choice) ? 'OK' : 'NG';
+  }
+  return a.result;
+}
+// 這一項還缺什麼（空字串＝不缺）
+function missing(it){
+  const a = ans(it.id), needPic = draft.station.tabletOk;   // 平板不可帶入的站：照片一律選填
+  if(it.type === 'OK/NG' && !a.result) return '請選 OK 或 NG <span class="en">Choose OK or NG</span>';
+  if(it.type === '數值' && num(a.value) === null) return '請輸入數值 <span class="en">Enter a value</span>';
+  if(it.type === '選單' && !a.choice) return '請選一個選項 <span class="en">Choose an option</span>';
+  if(it.type === '拍照'){
+    if(needPic && !a.photos.length) return '請拍照 <span class="en">Take a photo</span>';
+    if(!a.result) return '請選 OK 或 NG <span class="en">Choose OK or NG</span>';
+  }
+  if(a.result === 'NG'){
+    if(!a.note.trim()) return 'NG 要填異常說明 <span class="en">Describe the problem</span>';
+    if(needPic && !a.photos.length) return 'NG 至少要拍 1 張照片 <span class="en">NG needs at least 1 photo</span>';
+  }
+  return '';
+}
+const rangeText = it => {
+  const lo = num(it.lo), hi = num(it.hi), u = it.unit ? ' ' + it.unit : '';
+  if(lo !== null && hi !== null) return `標準 ${lo}～${hi}${u} <span class="en">Range</span>`;
+  if(lo !== null) return `標準 ≥ ${lo}${u} <span class="en">Min</span>`;
+  if(hi !== null) return `標準 ≤ ${hi}${u} <span class="en">Max</span>`;
+  return '只記錄數值，不判定 <span class="en">Record only</span>';
+};
+let thumbUrls = [];
+async function itemHtml(it, n, showMiss){
+  const a = ans(it.id), iss = lastIssue(it.id), picNeed = draft.station.tabletOk && (it.type === '拍照' || a.result === 'NG');
+  const mm = showMiss ? missing(it) : '';
+  const okng = `<div class="okng"><button class="chip ok" data-act="res" data-v="OK" aria-pressed="${a.result === 'OK'}">OK</button>
+    <button class="chip ng" data-act="res" data-v="NG" aria-pressed="${a.result === 'NG'}">NG</button></div>`;
+  let ctl = '';
+  if(it.type === 'OK/NG') ctl = okng;
+  else if(it.type === '數值') ctl = `<div class="numrow"><input class="fld" data-act="val" inputmode="decimal" autocomplete="off" value="${esc(a.value)}" aria-label="數值 Value">
+    <span class="unit">${esc(it.unit || '')}</span>${a.result ? `<span class="res ${a.result}">${a.result}</span>` : ''}<span class="rng">${rangeText(it)}</span></div>`;
+  else if(it.type === '選單') ctl = `<div class="opts">${it.options.map(o => `<button class="chip" data-act="opt" data-v="${esc(o)}" aria-pressed="${a.choice === o}">${esc(o)}</button>`).join('')}</div>
+    ${a.result ? `<div style="margin-top:6px"><span class="res ${a.result}">${a.result}</span></div>` : ''}`;
+  else ctl = `<div class="hint">先拍照，再選 OK 或 NG <span class="en">Take a photo, then choose OK or NG</span></div>` + (a.photos.length || !draft.station.tabletOk ? okng : '');
+  const pics = [];
+  for(const pid of a.photos){
+    const p = await Store.one('photos', pid);
+    const url = p && p.blob ? URL.createObjectURL(p.blob) : ''; if(url) thumbUrls.push(url);
+    pics.push(`<div class="pic">${url ? `<img src="${url}" alt="照片">` : ''}<button data-act="delpic" data-v="${esc(pid)}" aria-label="刪除照片 Delete">✕</button></div>`);
+  }
+  return `<div class="item${mm ? ' miss' : ''}" id="it-${esc(it.id)}" data-it="${esc(it.id)}">
+    <div class="ih"><span class="no">${n}</span><div class="nm"><b>${esc(it.name)}</b>${it.en ? `<span class="en">${esc(it.en)}</span>` : ''}
+      ${it.std || it.stdEn ? `<div class="std">${esc(it.std || '')}${it.stdEn ? `<span class="en">${esc(it.stdEn)}</span>` : ''}</div>` : ''}
+      ${iss ? `<span class="last">上次異常 Last NG：${esc(String(iss.foundAt || '').slice(5, 10))}</span>` : ''}</div>
+      ${it.type === 'OK/NG' || it.type === '拍照' ? (a.result ? `<span class="res ${a.result}">${a.result}</span>` : '') : ''}</div>
+    ${ctl}
+    ${a.result === 'NG' ? `<textarea class="fld" data-act="note" placeholder="異常說明（必填）Describe the problem (required)">${esc(a.note)}</textarea>` : ''}
+    <div class="pics">${pics.join('')}
+      ${a.photos.length < MAX_PICS ? `<button class="btn small" data-act="pic">📷 拍照 <span class="en">Photo</span> ${a.photos.length}/${MAX_PICS}</button>` : ''}
+      ${picNeed && !a.photos.length ? '<span class="need">需要照片 Photo required</span>' : ''}</div>
+    ${mm ? `<div class="missmsg">缺：${mm}</div>` : ''}
+  </div>`;
+}
+let missOn = false;
+async function drawItem(id){
+  const el = document.getElementById('it-' + id); if(!el) return;
+  const i = draft.items.findIndex(x => x.id === id);
+  el.outerHTML = await itemHtml(draft.items[i], i + 1, missOn);
+  drawMarks();
+}
+async function showVisit(){
+  if(!draft) return;
+  stopScan();
+  $('listView').hidden = true; $('visitView').hidden = false;
+  thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = [];
+  missOn = false;
+  const s = draft.station, box = $('visitView');
+  const issues = draft.issues;
+  const items = [];
+  for(let i = 0; i < draft.items.length; i++) items.push(await itemHtml(draft.items[i], i + 1, false));
+  box.innerHTML = `
+    <div class="vhead"><div class="t"><h2>${esc(s.name)}${s.en ? `<span class="en">${esc(s.en)}</span>` : ''}</h2>
+      <div class="meta">${draft.total ? `第 ${draft.pos} 站／共 ${draft.total} 站 <span class="en">Stop ${draft.pos} of ${draft.total}</span>・` : ''}${esc(s.area || '')}
+        ・${draft.arriveBy === '掃碼' ? '掃碼到站 <span class="en">Scanned</span>' : '手動到站 <span class="en">Manual</span>'} ${esc(hm(draft.arriveAt))}</div>
+      ${s.desc || s.descEn ? `<div class="desc">${esc(s.desc || '')}${s.descEn ? `<span class="en">${esc(s.descEn)}</span>` : ''}</div>` : ''}</div>
+      <div class="tools"><button class="btn small" id="btnBack">← 清單 <span class="en">List</span></button>
+        <button class="btn small danger" id="btnDiscard">放棄這站 <span class="en">Discard</span></button></div></div>
+    ${s.tabletOk ? '' : '<div class="notab">⚠ 平板請勿帶入，看完出來再填寫 <span class="en">Do not bring the tablet inside — inspect first, then fill in outside. Photos are optional here.</span></div>'}
+    ${issues.length ? `<div class="issues"><b>這站有未結案的異常 <span class="en">Open issues at this station</span></b><ul>${issues.map(x =>
+      `<li>${esc(String(x.foundAt || '').slice(0, 10))}・${esc(x.itemName || '')}${x.note ? '：' + esc(x.note) : ''}（${esc(x.status || '')}${x.count > 1 ? `，重複 ${x.count} 次` : ''}）</li>`).join('')}</ul></div>` : ''}
+    <div class="vgrid">
+      <div class="vphoto" id="vphoto"><div class="nophoto">${s.photo ? '照片載入中… <span class="en">Loading photo…</span>' : '這站沒有照片 <span class="en">No photo</span>'}</div></div>
+      <div><div id="vitems">${items.join('') || '<div class="empty-note">這站沒有點檢項目 <span class="en">No items</span></div>'}</div>
+        <div class="vfoot"><button class="btn primary" id="btnFinish">完成，下一站 <span class="en">Done, next</span></button></div></div>
+    </div>`;
+  $('btnBack').onclick = () => { showList(); };
+  $('btnDiscard').onclick = async () => {
+    if(!confirm('放棄這一站？已填的內容和照片都會刪除。\nDiscard this station? Entries and photos will be deleted.')) return;
+    await discardDraft(); showList();
+  };
+  $('btnFinish').onclick = finishVisit;
+  window.scrollTo(0, 0);
+  loadStationPhoto();
+}
+function showList(){
+  stopScan();
+  $('visitView').hidden = true; $('visitView').innerHTML = ''; $('listView').hidden = false;
+  thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = [];
+  drawList();
+}
+// 點檢項目：事件委派，數值與說明只更新資料不重畫（保留鍵盤）
+$('visitView').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if(!b || !draft) return;
+  const el = b.closest('[data-it]'); if(!el) return;
+  const id = el.dataset.it, it = draft.items.find(x => x.id === id), a = ans(id), act = b.dataset.act;
+  if(act === 'res'){ a.result = a.result === b.dataset.v ? '' : b.dataset.v; }
+  else if(act === 'opt'){ a.choice = a.choice === b.dataset.v ? '' : b.dataset.v; a.result = judge(it, a); }
+  else if(act === 'pic'){
+    if(a.photos.length >= MAX_PICS) return;
+    photoFor = id;
+    saveDraft();                  // 開相機前先存：平板可能在相機開著時把頁面關掉
+    $('inPhoto').value = ''; $('inPhoto').click();
+    return;
+  }
+  else if(act === 'delpic'){
+    if(!confirm('刪除這張照片？ Delete this photo?')) return;
+    a.photos = a.photos.filter(p => p !== b.dataset.v); await Store.del('photos', b.dataset.v);
+  }
+  else return;
+  await saveDraft(); await drawItem(id);
+});
+$('visitView').addEventListener('input', e => {
+  const t = e.target, el = t.closest('[data-it]'); if(!el || !draft) return;
+  const id = el.dataset.it, it = draft.items.find(x => x.id === id), a = ans(id);
+  if(t.dataset.act === 'note'){ a.note = t.value; saveDraft(); return; }
+  if(t.dataset.act === 'val'){
+    a.value = t.value;
+    const before = a.result; a.result = judge(it, a);
+    saveDraft();
+    if(before !== a.result) drawNumResult(el, a);   // OK↔NG 切換時才更新顯示與說明欄
+  }
+});
+function drawNumResult(el, a){
+  const row = el.querySelector('.numrow'); let r = row.querySelector('.res');
+  if(a.result){ if(!r){ r = document.createElement('span'); row.insertBefore(r, row.querySelector('.rng')); } r.className = 'res ' + a.result; r.textContent = a.result; }
+  else if(r) r.remove();
+  let ta = el.querySelector('[data-act="note"]');
+  if(a.result === 'NG' && !ta){
+    ta = document.createElement('textarea'); ta.className = 'fld'; ta.dataset.act = 'note'; ta.placeholder = '異常說明（必填）Describe the problem (required)'; ta.value = a.note;
+    row.after(ta);
+  }else if(a.result !== 'NG' && ta) ta.remove();
+  drawMarks();
+}
+let photoFor = '';
+$('inPhoto').onchange = async e => {
+  const f = e.target.files && e.target.files[0]; if(!f || !draft) return;
+  const id = photoFor, it = draft.items.find(x => x.id === id); if(!it) return;
+  const a = ans(id); if(a.photos.length >= MAX_PICS) return;
+  let blob;
+  try{ blob = await shrinkPhoto(f, 1280, 0.75, `${nowStr()} ${draft.station.name} ${it.name}`); }
+  catch(err){ toast(err.message); return; }
+  const p = { id: uid(), visitId: draft.id, itemId: id, date: draft.date, name: `${draft.station.name} ${it.name}`, blob, fileId: '', at: Date.now() };
+  await Store.put('photos', p);
+  a.photos.push(p.id);
+  await saveDraft(); await drawItem(id);
+};
+
+// 站點照片：號碼對應項目號碼，點號碼捲到該項目；點照片放大
+let stPhotoUrl = '';
+async function loadStationPhoto(){
+  const box = $('vphoto'); if(!box || !draft.station.photo) return;
+  const blob = await getStationPhoto(draft.station.photo);
+  if(!$('vphoto')) return;
+  if(!blob){ box.innerHTML = '<div class="nophoto">照片還沒下載到平板，不影響點檢 <span class="en">Photo not downloaded yet — you can still inspect</span></div>'; return; }
+  if(stPhotoUrl) URL.revokeObjectURL(stPhotoUrl);
+  stPhotoUrl = URL.createObjectURL(blob);
+  box.innerHTML = `<div class="photo" id="stPhoto"><img src="${stPhotoUrl}" alt="站點照片 Station photo"><div class="marks"></div></div>
+    <div class="zoomtip">點照片放大・點號碼跳到該項 <span class="en">Tap photo to zoom · tap a number to jump</span></div>`;
+  box.querySelector('img').onclick = zoomPhoto;
+  drawMarks();
+}
+function marksHtml(){
+  return draft.items.map((it, i) => it.x == null || it.y == null ? '' :
+    `<button class="mk ${judge(it, ans(it.id)) === 'NG' || ans(it.id).result === 'NG' ? 'ng' : ans(it.id).result === 'OK' ? 'ok' : ''}" data-mk="${esc(it.id)}"
+      style="left:${it.x}%;top:${it.y}%" aria-label="第 ${i + 1} 項">${i + 1}</button>`).join('');
+}
+function bindMarks(root, after){
+  root.querySelectorAll('[data-mk]').forEach(m => m.onclick = e => { e.stopPropagation(); if(after) after(); jumpTo(m.dataset.mk); });
+}
+function drawMarks(){
+  const m = document.querySelector('#stPhoto .marks'); if(!m || !draft) return;
+  m.innerHTML = marksHtml(); bindMarks(m);
+}
+function jumpTo(id){
+  const el = document.getElementById('it-' + id); if(!el) return;
+  const h = $('top').getBoundingClientRect().height;
+  window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - h - 10), behavior: 'smooth' });
+  el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200);
+}
+function zoomPhoto(){
+  const z = document.createElement('div'); z.className = 'zoom';
+  z.innerHTML = `<header><button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
+    <div class="photo"><img src="${stPhotoUrl}" alt="站點照片"><div class="marks">${marksHtml()}</div></div>`;
+  document.body.appendChild(z);
+  z.querySelector('[data-x]').onclick = () => z.remove();
+  bindMarks(z, () => z.remove());
+}
+
+/* ---------- 完成這一站 ---------- */
+async function finishVisit(){
+  if(!draft) return;
+  const miss = draft.items.find(it => missing(it));
+  if(miss){
+    missOn = true;
+    for(const it of draft.items) await drawItem(it.id);
+    toast(`第 ${draft.items.indexOf(miss) + 1} 項還缺：${missing(miss).replace(/<[^>]+>/g, '')}`);
+    jumpTo(miss.id);
+    return;
+  }
+  const d = draft;
+  const v = {
+    id: d.id, date: d.date, routeId: d.routeId, routeName: d.routeName, area: d.station.area || '', stationId: d.station.id, stationName: d.station.name,
+    empId: op.id, empName: opName(op.id) || op.name || '', arriveAt: d.arriveAt, finishAt: nowStr(), arriveBy: d.arriveBy, deviceId,
+    items: d.items.map(it => {
+      const a = ans(it.id), isNum = it.type === '數值';
+      return { itemId: it.id, itemName: it.name, std: it.std || '', type: it.type, lo: isNum ? num(it.lo) : null, hi: isNum ? num(it.hi) : null,
+        unit: isNum ? (it.unit || '') : '', result: a.result, value: isNum ? num(a.value) : null, choice: it.type === '選單' ? a.choice : '',
+        note: a.result === 'NG' ? a.note.trim() : '', photos: [...a.photos] };
+    }),
+    synced: false, createdAt: Date.now()
+  };
+  await Store.put('visits', v);
+  visits.push(v);
+  draft = null; await saveDraft();
+  // 標出下一個未巡的站：同路線、順序在這站之後的第一個，沒有就從頭找
+  const list = routeStations(v.routeId), done = todayDone(), i = list.findIndex(s => s.id === v.stationId);
+  const nx = list.slice(i + 1).concat(list.slice(0, Math.max(0, i))).find(s => !done[s.id]);
+  nextHint = nx ? nx.id : '';
+  if(activeRoutes().some(r => r.id === v.routeId)) curRoute = v.routeId;
+  showList();
+  window.scrollTo(0, 0);
+  toast(nx ? `已完成，下一站：${nx.name} Done. Next: ${nx.name}` : '這條路線今天都巡完了 All stations done');
+  syncAll();
+}
+
+/* ---------- 上傳 ---------- */
+// 一張巡檢單：照片逐張 uploadPhoto（拿到 fileId 立刻存回）→ 照片都成功才送 addVisits → saved/skipped 才算已上傳
+async function uploadVisit(v){
+  const ids = v.items.flatMap(i => i.photos), fileOf = {};
+  for(const pid of ids){
+    const p = await Store.one('photos', pid);
+    if(!p) throw new Error('照片遺失 Photo missing');
+    if(!p.fileId){
+      if(!p.blob) throw new Error('照片遺失 Photo missing');
+      const j = await postJSON({ action: 'uploadPhoto', id: p.id, kind: 'record', date: p.date, name: p.name, data: await blobToBase64(p.blob) });
+      if(j.id !== p.id || !j.fileId) throw new Error('伺服器未確認收到照片 Photo not confirmed');
+      p.fileId = j.fileId;
+      await Store.put('photos', p);
+    }
+    fileOf[pid] = p.fileId;
+  }
+  const { synced, syncedAt, error, createdAt, ...body } = v;
+  body.items = v.items.map(i => ({ ...i, photos: i.photos.map(pid => fileOf[pid]) }));
+  const j = await postJSON({ action: 'addVisits', visits: [body] });
+  if((j.saved || []).includes(v.id) || (j.skipped || []).includes(v.id)){
+    v.synced = true; v.syncedAt = nowStr(); delete v.error;
+    await Store.put('visits', v);
+    for(const pid of ids){ const p = await Store.one('photos', pid); if(p){ p.blob = null; await Store.put('photos', p); } }   // 已上傳：刪掉照片 Blob
+    return;
+  }
+  const f = (j.failed || []).find(x => x.id === v.id);
+  throw new Error(f ? f.error : '伺服器未確認收到 Not confirmed by server');
+}
+async function refreshConfig(){
+  const j = await apiGet({ action: 'config' });
+  cfg = { at: Date.now(), serverTime: j.serverTime, routes: j.routes || [], stations: j.stations || [], items: j.items || [],
+    issues: j.issues || [], today: j.today || [] };
+  await Store.set('config', cfg);
+}
+// 下載缺少的站點照片，刪掉不再使用的
+async function syncStationPhotos(){
+  const need = new Set(cfg.stations.filter(s => s.on !== false && s.photo).map(s => s.photo));
+  if(draft && draft.station.photo) need.add(draft.station.photo);
+  for(const fid of need){ if(!isOnline()) break; await getStationPhoto(fid); }
+  for(const p of await Store.all('stationPhotos')) if(!need.has(p.fileId)) await Store.del('stationPhotos', p.fileId);
+}
+// 完成一站、開啟頁面、回到前景、online 事件、按上傳按鈕時執行；同時間只跑一個
+async function syncAll(onStatus = () => {}){
+  if(syncing || !isOnline()) return null;
+  syncing = true; drawTop();
+  const res = { ok: 0, fail: 0, errors: [], network: false, config: '', roster: '', photos: '' };
+  try{
+    const pend = pendingVisits().sort((a, b) => a.createdAt - b.createdAt);
+    for(let i = 0; i < pend.length; i++){
+      const v = pend[i];
+      onStatus(`上傳第 ${i + 1}／${pend.length} 站 Uploading ${i + 1}/${pend.length}…`);
+      try{ await uploadVisit(v); res.ok++; }
+      catch(e){
+        res.fail++; v.error = e.message; await Store.put('visits', v);
+        res.errors.push(`${v.stationName}：${e.message}`);
+        if(e.network){ res.network = true; break; }   // 連線錯誤：停止，剩下的下次再傳
+      }
+    }
+    if(!res.network){
+      onStatus('下載站點資料 Downloading stations…');
+      try{ await refreshConfig(); res.config = '已更新 Updated'; }
+      catch(e){ res.config = '失敗，沿用平板上的資料 Failed：' + e.message; }
+      onStatus('下載員工名單 Downloading roster…');
+      try{ roster = await fetchRoster(); await Store.set('roster', roster); res.roster = `已更新 ${roster.list.length} 人 Updated`; }
+      catch(e){ res.roster = '失敗，沿用舊名單 Failed：' + (e.name === 'AbortError' ? '逾時 Timeout' : e.message); }
+      if(cfg){ onStatus('下載站點照片 Downloading photos…'); try{ await syncStationPhotos(); }catch(e){ res.photos = e.message; } }
+    }
+  }finally{
+    syncing = false; lastSync = res;
+    drawTop(); drawOp();
+    if(!$('listView').hidden) drawList();
+  }
+  return res;
+}
+window.addEventListener('online', () => { drawTop(); syncAll(); });
+window.addEventListener('offline', drawTop);
+
+/* ---------- 上傳面板（比照調漆紀錄表）---------- */
+$('btnSync').onclick = () => {
+  const ov = document.createElement('div'); ov.className = 'ov';
+  document.body.appendChild(ov);
+  const draw = (status = '', cls = '') => {
+    const pend = pendingVisits().sort((a, b) => a.createdAt - b.createdAt);
+    const pics = v => v.items.reduce((n, i) => n + i.photos.length, 0);
+    const why = !isOnline() ? '目前離線，連上網路後會自動上傳。資料都保存在這台平板上。<span class="en">Offline — everything is kept on this tablet.</span>' : '';
+    ov.innerHTML = `<div class="sheet"><header><h3>上傳與更新資料 <span class="en">Upload &amp; sync</span></h3><button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
+      <div class="list"><p>待上傳 <b>${pend.length}</b> 站 <span class="en">${pend.length} pending</span></p>
+      ${pend.map(v => `<div class="pend">${esc(v.date)} ${esc(hm(v.finishAt))} ${esc(v.stationName)}・照片 ${pics(v)} 張 <span class="en">${pics(v)} photos</span>
+        ${v.error ? `<div class="e">失敗原因 Error：${esc(v.error)}</div>` : ''}</div>`).join('')}
+      <p class="note">伺服器確認收到才標記「已上傳」，失敗的留著下次再傳，重複送出不會產生重複資料。巡檢單在平板保留 ${KEEP_DAYS} 天。<br>
+        <span class="en">Marked uploaded only when the server confirms. Failed ones are retried; resending never duplicates. Kept on this tablet for ${KEEP_DAYS} days.</span></p>
+      <p class="note">${cfg ? `站點資料更新於 ${esc(fmtTime(cfg.at))} <span class="en">Station data updated</span>` : '尚未下載站點資料 <span class="en">No station data</span>'}・員工名單 ${roster ? `${roster.list.length} 人，更新於 ${esc(fmtTime(roster.at))}` : '尚未下載 <span class="en">Roster not downloaded</span>'}</p>
+      <div class="up-status ${cls}" data-st>${status || why}</div>
+      <button class="btn primary" data-up style="width:100%" ${isOnline() && !syncing ? '' : 'disabled'}>${pend.length ? `上傳 ${pend.length} 站並更新資料` : '更新資料'} <span class="en">${pend.length ? 'Upload &amp; sync' : 'Sync data'}</span></button>
+      </div></div>`;
+    ov.querySelector('[data-x]').onclick = () => ov.remove();
+    ov.querySelector('[data-up]').onclick = run;
+  };
+  ov.onclick = e => { if(e.target === ov) ov.remove(); };
+  const run = async () => {
+    if(syncing){ draw('上傳進行中… Uploading…'); return; }
+    draw('開始上傳… Starting…');
+    const res = await syncAll(t => { const st = ov.querySelector('[data-st]'); if(st) st.textContent = t; });
+    if(!res){ draw(); return; }
+    const lines = [`成功 ${res.ok} 站、失敗 ${res.fail} 站 <span class="en">${res.ok} ok, ${res.fail} failed</span>`];
+    if(res.network) lines.push('連線中斷，剩下的下次再傳 <span class="en">Connection lost — the rest will be retried</span>');
+    if(res.config) lines.push('站點資料 Stations：' + esc(res.config));
+    if(res.roster) lines.push('員工名單 Roster：' + esc(res.roster));
+    draw(lines.join('<br>'), res.fail ? 'bad' : 'good');
+    toast(`上傳結束：成功 ${res.ok} 站、失敗 ${res.fail} 站 Done`);
+  };
+  draw();
+  if(isOnline()) run();     // 按上傳按鈕：線上就執行
+};
+
+/* ---------- 說明（內嵌在頁面，離線也能看）---------- */
+$('btnHelp').onclick = () => {
+  const ov = document.createElement('div'); ov.className = 'ov';
+  ov.innerHTML = `<div class="sheet help" role="dialog" aria-label="說明 Help"><header><h3>說明 <span class="en">Help</span></h3><button class="btn small" data-x>關閉 <span class="en">Close</span></button></header>
+    <div class="list"><ol>
+      <li>點頂部 👤 選巡檢人員，之後會記住；每天第一站開始前會再確認一次是不是本人。<span class="en">Tap 👤 at the top to choose the inspector. It is remembered; before the first station each day you confirm it is you.</span></li>
+      <li>到站後按「掃碼」掃站點上的 QR。不能掃時按「手動選站」，或直接點清單上的站點卡片。<span class="en">At a station, tap "Scan" and scan its QR. If scanning doesn't work, tap "Choose manually" or tap the station card.</span></li>
+      <li>照片上的號碼對應項目號碼，點號碼會跳到那一項；點照片可以放大。<span class="en">Numbers on the photo match item numbers. Tap a number to jump to the item; tap the photo to zoom.</span></li>
+      <li>每一項都要填：OK/NG 點按鈕；數值輸入後自動判定（等於上下限算 OK）；選單點選項；拍照項目先拍照再選 OK 或 NG。<span class="en">Fill every item: tap OK/NG; enter a value (judged automatically, equal to a limit is OK); choose an option; for photo items take a photo, then choose OK or NG.</span></li>
+      <li>NG 一定要寫異常說明，並至少拍 1 張照片（每項最多 3 張）。「平板請勿帶入」的站，照片可以不拍。<span class="en">NG needs a description and at least 1 photo (max 3 per item). At "no tablet" stations, photos are optional.</span></li>
+      <li>按「完成，下一站」：有缺的會跳到那一項並說明缺什麼。完成後回到清單，下一站會框起來。<span class="en">Tap "Done, next". If something is missing, the page jumps to it and says what is missing. Then the list highlights the next station.</span></li>
+      <li>沒網路也能巡，資料存在平板上；有網路時會自動上傳，也可以按「上傳」。重複上傳不會產生重複資料。<span class="en">Works offline; data stays on the tablet and uploads automatically when online, or tap "Upload". Resending never duplicates.</span></li>
+      <li>點檢到一半關掉頁面，重新打開會回到那一站。<span class="en">If the page is closed mid-station, reopening returns to that station.</span></li>
+    </ol></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('[data-x]').onclick = () => ov.remove(); ov.onclick = e => { if(e.target === ov) ov.remove(); };
+};
+
+/* ---------- 啟動 ---------- */
+// 巡檢單保留 30 天（已上傳的才刪；沒上傳的一律保留）
+async function cleanup(){
+  const d = new Date(); d.setDate(d.getDate() - KEEP_DAYS); const cut = dateStr(d);
+  for(const v of visits.filter(v => v.synced && v.date < cut)){
+    for(const pid of v.items.flatMap(i => i.photos)) await Store.del('photos', pid);
+    await Store.del('visits', v.id);
+  }
+  visits = visits.filter(v => !(v.synced && v.date < cut));
+}
+(async function init(){
+  // 網址帶 ?s=站點ID（掃 QR 開啟）：先拿掉參數，避免重新整理又算一次到站
+  const qs = new URLSearchParams(location.search).get('s');
+  if(qs) history.replaceState(null, '', location.pathname);
+  const ok = await Store.init();
+  if(!ok){ const b = $('banner'); b.hidden = false; b.textContent = '這個瀏覽器無法永久儲存資料，關閉頁面後紀錄會消失。請改用 Chrome 直接開啟。 This browser cannot store data permanently — please open in Chrome.'; }
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+  deviceId = await Store.get('deviceId'); if(!deviceId){ deviceId = 'dev-' + uid().slice(0, 8); await Store.set('deviceId', deviceId); }
+  cfg = (await Store.get('config')) || null;
+  visits = await Store.all('visits');
+  draft = (await Store.get('visitDraft')) || null;
+  curRoute = (await Store.get('route')) || '';
+  roster = (await Store.get('roster')) || null;
+  op = (await Store.get('operator')) || null;
+  recentOps = (await Store.get('recentOps')) || [];
+  opConfirmedOn = (await Store.get('opConfirmedOn')) || '';
+  await cleanup();
+  drawOp(); drawList();
+  if(isOnline() && !cfg) await syncAll();      // 第一次開啟：先抓站點資料
+  if(qs){
+    const sid = parseCode(qs);
+    if(stationOf(sid)) await startVisit(sid, '掃碼');
+    else toast('不是巡檢站點 Not a patrol station');
+  }else if(draft) showVisit();                  // 重開頁面回到未完成的那一站
+  else if(!op) chooseOp();
+  syncAll();
+})();
+
+// 離線快取：scope 限定 patrol/
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js', { scope: './' }).catch(err => console.warn('Service Worker 註冊失敗', err));
+}
+</script>
+</body>
+</html>

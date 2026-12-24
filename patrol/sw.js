@@ -1,18 +1,20 @@
 /**
  * 工廠巡檢 Service Worker（比照 paint-mixing/sw.js）
  *
- * scope：由 patrol-admin.html（之後的 patrol.html）以 register('sw.js', {scope: './'}) 註冊，只控制 /factory-dashboard/patrol/。
+ * scope：由 patrol.html、patrol-admin.html 以 register('sw.js', {scope: './'}) 註冊，只控制 /factory-dashboard/patrol/，
+ *        不影響 paint-mixing/ 或 repo 其他看板。
  * 策略：
- *   - 本 repo 的 GET（scope 內的頁面、js、css，以及 ../js/vendor/qrcode.js）：network-first（逾時或失敗時回傳快取）
+ *   - scope 內的 HTML / js / css / manifest / 圖示：network-first（逾時或失敗時回傳快取），平板只要連線就拿到新版
+ *   - scope 外（例如站點設定頁列印 QR 用的 ../js/vendor/qrcode.js）不攔截：離線時不能列印 QR
  *   - Apps Script（script.google.com / script.googleusercontent.com）：一律不攔截、不快取
  * 更新：改程式後把 CACHE 版本號 +1，啟用時會刪掉舊的 patrol-* 快取。
  */
 var CACHE = 'patrol-v1';
-var PRECACHE = ['patrol-admin.html', 'patrol-common.js', 'patrol-common.css', 'patrol-config.js', '../js/vendor/qrcode.js'];
+var PRECACHE = ['patrol.html', 'patrol-admin.html', 'patrol-config.js', 'patrol-common.js', 'patrol-common.css',
+  'manifest.json', 'icon-192.png', 'icon-512.png'];
 var NETWORK_TIMEOUT = 5000;
 
 var SCOPE = self.registration.scope;  // 例如 https://xxx.github.io/factory-dashboard/patrol/
-var VENDOR = new URL('../js/vendor/', SCOPE).href;
 
 self.addEventListener('install', function (e) {
   e.waitUntil(
@@ -45,7 +47,7 @@ self.addEventListener('fetch', function (e) {
 
   if (/(^|\.)script\.google(usercontent)?\.com$/.test(url.hostname)) return;  // Apps Script：交給瀏覽器，不快取
 
-  if (url.origin === self.location.origin && (req.url.indexOf(SCOPE) === 0 || req.url.indexOf(VENDOR) === 0)) {
+  if (url.origin === self.location.origin && req.url.indexOf(SCOPE) === 0) {
     e.respondWith(networkFirst(req, url));
   }
   // 其他請求不攔截
@@ -70,7 +72,13 @@ function networkFirst(req, url) {
     })
     .catch(function () {
       return caches.match(key, { ignoreSearch: true }).then(function (hit) {
-        return hit || offlineResponse();
+        if (hit) return hit;
+        if (req.mode === 'navigate') {
+          return caches.match(new URL('patrol.html', SCOPE).href).then(function (page) {
+            return page || offlineResponse();
+          });
+        }
+        return offlineResponse();
       });
     });
 }
