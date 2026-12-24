@@ -8,7 +8,7 @@
  *   - Apps Script（script.google.com / script.googleusercontent.com）：一律不攔截、不快取；上傳是 POST，本來就不經過快取
  * 更新：改程式後把 CACHE 版本號 +1，啟用時會刪掉舊的 paint-mixing-* 快取。
  */
-var CACHE = 'paint-mixing-v7';
+var CACHE = 'paint-mixing-v8';
 var PRECACHE = ['paint-mixing.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 var NETWORK_TIMEOUT = 5000;
 
