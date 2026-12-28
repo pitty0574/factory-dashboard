@@ -181,7 +181,7 @@
  * ============================================================ */
 const KEEP_DAYS = 30, MAX_PICS = 3;
 let cfg = null, visits = [], draft = null, curRoute = '', deviceId = '';
-let opConfirmedOn = '', nextHint = '', syncing = false, lastSync = null;
+let opConfirmedOn = '', nextHint = '', syncing = false, syncAgain = false, finishing = false, lastSync = null;
 const num = v => { const t = String(v ?? '').trim().replace(',', '.'); if(t === '') return null; const n = Number(t); return isFinite(n) ? n : null; };
 const hm = s => String(s || '').slice(11, 16);
 const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
@@ -247,7 +247,11 @@ function drawList(){
   // 進行中的那一站
   const rb = $('resume');
   rb.hidden = !draft;
-  if(draft){
+  if(draft && draft.date !== today()){       // 之前沒做完的：不能接著填，只能放棄或重新掃碼
+    rb.innerHTML = `<span>「${esc(draft.station.name)}」是 ${esc(draft.date)} 沒做完的，請重新掃碼開始 <span class="en">Unfinished since ${esc(draft.date)} — scan again to restart</span></span>
+      <button class="btn small danger" id="btnResume">放棄 <span class="en">Discard</span></button>`;
+    $('btnResume').onclick = async () => { await discardDraft(); drawList(); };
+  }else if(draft){
     rb.innerHTML = `<span>「${esc(draft.station.name)}」點檢中，還沒完成 <span class="en">In progress — not finished</span></span>
       <button class="btn small primary" id="btnResume">繼續 <span class="en">Continue</span></button>`;
     $('btnResume').onclick = () => showVisit();
@@ -292,9 +296,12 @@ async function ensureOp(){
 async function startVisit(sid, by){
   const s = stationOf(sid);
   if(!s){ toast('不是巡檢站點 Not a patrol station'); return; }
-  if(draft && draft.station.id === s.id){ showVisit(); return; }
+  const old = draft && draft.date !== today();      // 之前沒做完留下來的，不可以算成今天的到站
+  if(draft && !old && draft.station.id === s.id){ showVisit(); return; }
   if(draft){
-    if(!confirm(`「${draft.station.name}」還沒完成，要放棄並改巡「${s.name}」嗎？\n"${draft.station.name}" is not finished. Discard it?`)){ showVisit(); return; }
+    const ask = old ? `「${draft.station.name}」是 ${draft.date} 沒做完的，要放棄並重新開始「${s.name}」嗎？\nUnfinished since ${draft.date}. Discard it and start again?`
+      : `「${draft.station.name}」還沒完成，要放棄並改巡「${s.name}」嗎？\n"${draft.station.name}" is not finished. Discard it?`;
+    if(!confirm(ask)){ if(!old) showVisit(); return; }
     await discardDraft();
   }
   if(!(await ensureOp())){ toast('請先選擇巡檢人員 Select inspector first'); return; }
@@ -336,7 +343,7 @@ async function manualPick(){
   const list = cfg ? (activeRoutes().length > 1 ? cfg.stations.filter(s => s.on !== false) : routeStations(curRoute)) : [];
   const done = todayDone();
   const r = await pick({ title: '手動選站 <span class="en">Choose station</span>', placeholder: '輸入站名或區域 Search name / area',
-    options: list.map(s => ({ value: s.id, html: esc(s.name) + (s.en ? ` <span class="en">${esc(s.en)}</span>` : ''), sub: (s.area || '') + (done[s.id] ? ' ✓' : '') })),
+    options: list.map(s => ({ value: s.id, html: esc(s.name) + (s.en ? ` <span class="en">${esc(s.en)}</span>` : ''), sub: (s.area || '') + (done[s.id] ? ' ✓' : ''), find: s.name + ' ' + (s.en || '') })),
     empty: cfg ? '' : '尚未下載站點資料 No station data' });
   if(r) startVisit(r[0], '手動');
 }
@@ -556,6 +563,10 @@ function drawNumResult(el, a){
     ta = document.createElement('textarea'); ta.className = 'fld'; ta.dataset.act = 'note'; ta.placeholder = '異常說明（必填）Describe the problem (required)'; ta.value = a.note;
     row.after(ta);
   }else if(a.result !== 'NG' && ta) ta.remove();
+  const pics = el.querySelector('.pics'); let nd = pics.querySelector('.need');
+  const need = draft.station.tabletOk && a.result === 'NG' && !a.photos.length;
+  if(need && !nd){ nd = document.createElement('span'); nd.className = 'need'; nd.textContent = '需要照片 Photo required'; pics.appendChild(nd); }
+  else if(!need && nd) nd.remove();
   drawMarks();
 }
 let photoFor = '';
@@ -615,7 +626,11 @@ function zoomPhoto(){
 
 /* ---------- 完成這一站 ---------- */
 async function finishVisit(){
-  if(!draft) return;
+  if(!draft || finishing) return;      // 防連按：存檔完成前再按不會存兩筆
+  finishing = true;
+  try{ await finishVisitNow(); }finally{ finishing = false; }
+}
+async function finishVisitNow(){
   const miss = draft.items.find(it => missing(it));
   if(miss){
     missOn = true;
@@ -693,7 +708,8 @@ async function syncStationPhotos(){
 }
 // 完成一站、開啟頁面、回到前景、online 事件、按上傳按鈕時執行；同時間只跑一個
 async function syncAll(onStatus = () => {}){
-  if(syncing || !isOnline()) return null;
+  if(!isOnline()) return null;
+  if(syncing){ syncAgain = true; return null; }   // 上傳中又完成一站：這輪結束後再補跑一次
   syncing = true; drawTop();
   const res = { ok: 0, fail: 0, errors: [], network: false, config: '', roster: '', photos: '' };
   try{
@@ -721,6 +737,7 @@ async function syncAll(onStatus = () => {}){
     syncing = false; lastSync = res;
     drawTop(); drawOp();
     if(!$('listView').hidden) drawList();
+    if(syncAgain){ syncAgain = false; if(pendingVisits().length) syncAll(); }
   }
   return res;
 }
@@ -816,7 +833,7 @@ async function cleanup(){
     const sid = parseCode(qs);
     if(stationOf(sid)) await startVisit(sid, '掃碼');
     else toast('不是巡檢站點 Not a patrol station');
-  }else if(draft) showVisit();                  // 重開頁面回到未完成的那一站
+  }else if(draft && draft.date === today()) showVisit();   // 重開頁面回到今天未完成的那一站
   else if(!op) chooseOp();
   syncAll();
 })();

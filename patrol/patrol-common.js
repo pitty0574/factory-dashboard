@@ -33,7 +33,7 @@ function pick({title, options, selected = [], multi = false, allowNew = false, n
     const close = v => { ov.remove(); resolve(v); };
     const draw = () => {
       const q = search.value.trim().toLowerCase();
-      const shown = options.filter(o => !q || (o.value + ' ' + (o.sub || '')).toLowerCase().includes(q)).slice(0, 150);
+      const shown = options.filter(o => !q || (o.value + ' ' + (o.sub || '') + ' ' + (o.find || '')).toLowerCase().includes(q)).slice(0, 150);
       list.innerHTML = '';
       if(allowNew && q && !options.some(o => o.value.toLowerCase() === q)){
         const b = document.createElement('button'); b.className = 'opt new'; b.textContent = `${newLabel}「${search.value.trim()}」`;
