@@ -8,8 +8,8 @@
  *   - Apps Script（script.google.com / script.googleusercontent.com）：一律不攔截、不快取；上傳是 POST，本來就不經過快取
  * 更新：改程式後把 CACHE 版本號 +1，啟用時會刪掉舊的 paint-mixing-* 快取。
  */
-var CACHE = 'paint-mixing-v8';
-var PRECACHE = ['paint-mixing.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+var CACHE = 'paint-mixing-v9';
+var PRECACHE = ['paint-mixing.html', 'manifest.json', '../icons/paint-mixing-192.png', '../icons/paint-mixing-512.png'];
 var NETWORK_TIMEOUT = 5000;
 
 var SCOPE = self.registration.scope;  // 例如 https://xxx.github.io/factory-dashboard/paint-mixing/
@@ -45,11 +45,17 @@ self.addEventListener('fetch', function (e) {
 
   if (/(^|\.)script\.google(usercontent)?\.com$/.test(url.hostname)) return;  // Apps Script：交給瀏覽器，不快取
 
-  if (url.origin === self.location.origin && req.url.indexOf(SCOPE) === 0) {
+  // ../icons/ 在 scope 外，列在 PRECACHE 的也走 network-first，離線時才拿得到圖示
+  if (url.origin === self.location.origin && (req.url.indexOf(SCOPE) === 0 || isPrecached(url))) {
     e.respondWith(networkFirst(req, url));
   }
   // 其他請求不攔截
 });
+
+function isPrecached(url) {
+  var key = url.origin + url.pathname;
+  return PRECACHE.some(function (path) { return new URL(path, SCOPE).href === key; });
+}
 
 function timeout(promise, ms) {
   return new Promise(function (resolve, reject) {

@@ -1,0 +1,37 @@
+{
+  "name": "全廠 3D 數位戰情室",
+  "short_name": "3D 戰情室",
+  "id": "./factory-flow-3d.html",
+  "start_url": "./factory-flow-3d.html",
+  "scope": "./factory-flow-3d.html",
+  "display": "standalone",
+  "lang": "zh-TW",
+  "theme_color": "#0D2B52",
+  "background_color": "#0D2B52",
+  "icons": [
+    {
+      "src": "icons/factory-flow-3d-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/factory-flow-3d-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/factory-flow-3d-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/factory-flow-3d-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

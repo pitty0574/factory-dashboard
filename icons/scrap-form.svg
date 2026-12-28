@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- 報廢表單：紅底、白色保險桿＋叉號。主圖案在中心 80% 直徑圓內 -->
+  <rect width="512" height="512" fill="#C62828"/>
+  <path d="M206 118 L306 218 M306 118 L206 218" stroke="#fff" stroke-width="38" stroke-linecap="round" fill="none"/>
+  <path d="M110 282 Q110 262 132 260 L380 260 Q402 262 402 282 L396 322 Q390 352 360 354 L152 354 Q122 352 116 322 Z" fill="#fff"/>
+  <path d="M152 306 H360" stroke="#C62828" stroke-width="16" stroke-linecap="round"/>
+</svg>

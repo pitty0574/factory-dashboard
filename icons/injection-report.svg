@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- A棟射出日報：綠底、白色射出機（料斗＋料管＋模具）。主圖案在中心 80% 直徑圓內 -->
+  <rect width="512" height="512" fill="#2E7D32"/>
+  <g fill="#fff">
+    <polygon points="146,148 230,148 206,210 170,210"/>
+    <rect x="176" y="204" width="24" height="32"/>
+    <rect x="124" y="230" width="160" height="48" rx="10"/>
+    <rect x="278" y="242" width="18" height="24"/>
+    <rect x="292" y="176" width="50" height="156" rx="6"/>
+    <rect x="352" y="176" width="50" height="156" rx="6"/>
+    <rect x="148" y="274" width="26" height="60"/>
+    <rect x="232" y="274" width="26" height="60"/>
+    <rect x="104" y="328" width="304" height="38" rx="8"/>
+  </g>
+</svg>

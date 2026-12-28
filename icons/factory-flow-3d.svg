@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- 3D 戰情室：深藍底、青色立體廠房（等角投影）。主圖案在中心 80% 直徑圓內 -->
+  <rect width="512" height="512" fill="#0D2B52"/>
+  <g transform="translate(0 12)">
+    <polygon points="136,220 256,280 256,390 136,330" fill="#26C6DA"/>
+    <polygon points="256,280 376,220 376,330 256,390" fill="#00838F"/>
+    <polygon points="136,220 256,160 376,220 256,280" fill="#B2EBF2"/>
+    <polygon points="276,200 300,212 300,132 276,120" fill="#26C6DA"/>
+    <polygon points="300,212 324,200 324,120 300,132" fill="#00838F"/>
+    <polygon points="276,120 300,108 324,120 300,132" fill="#B2EBF2"/>
+    <polygon points="156,250 186,265 186,305 156,290" fill="#0D2B52"/>
+    <polygon points="206,275 236,290 236,330 206,315" fill="#0D2B52"/>
+    <polygon points="296,330 336,310 336,350 296,370" fill="#0D2B52"/>
+  </g>
+</svg>

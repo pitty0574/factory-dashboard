@@ -9,8 +9,8 @@
  *   - Google Fonts：cache-first，連不上時回空的 CSS / 字型，頁面改用系統字型，不會卡住
  * 更新：改程式後把 CACHE 版本號 +1，啟用時會刪掉舊的 scrap-* 快取。
  */
-var CACHE = 'scrap-v1';
-var PRECACHE = ['scrap-form.html', 'scrap-config.js'];
+var CACHE = 'scrap-v2';
+var PRECACHE = ['scrap-form.html', 'scrap-config.js', 'manifest.json', '../icons/scrap-form-192.png', '../icons/scrap-form-512.png'];
 var NETWORK_TIMEOUT = 5000;
 var FONT_TIMEOUT = 3000;
 
@@ -52,11 +52,17 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  if (url.origin === self.location.origin && req.url.indexOf(SCOPE) === 0) {
+  // ../icons/ 在 scope 外，列在 PRECACHE 的也走 network-first，離線時才拿得到圖示
+  if (url.origin === self.location.origin && (req.url.indexOf(SCOPE) === 0 || isPrecached(url))) {
     e.respondWith(networkFirst(req, url));
   }
   // 其他請求不攔截
 });
+
+function isPrecached(url) {
+  var key = url.origin + url.pathname;
+  return PRECACHE.some(function (path) { return new URL(path, SCOPE).href === key; });
+}
 
 function timeout(promise, ms) {
   return new Promise(function (resolve, reject) {

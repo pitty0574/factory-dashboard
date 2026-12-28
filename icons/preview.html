@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>捷徑圖示預覽</title>
+<style>
+  :root { --bg: #f2f4f7; --card: #fff; --text: #1f2933; --muted: #6b7785; --line: #dde2e8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11161d; --card: #1b222c; --text: #e6ebf1; --muted: #8d99a8; --line: #2a3440; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--text);
+         font-family: "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 12px; }
+  .row { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  img { display: block; }
+  .big { width: 192px; height: 192px; }
+  .small { width: 48px; height: 48px; }
+  .rounded { border-radius: 22%; }
+  .circle { border-radius: 50%; }
+</style>
+</head>
+<body>
+<h1>平板主畫面捷徑圖示預覽</h1>
+<p>每個圖示各顯示 192px 與 48px，分別套用圓角與圓形裁切。</p>
+<div class="grid" id="grid"></div>
+<script>
+  var ICONS = [
+    ['scrap-form', '報廢表單'],
+    ['factory-flow-3d', '3D 戰情室'],
+    ['paint-mixing', '調漆紀錄表'],
+    ['injection-report', 'A棟射出日報']
+  ];
+  var grid = document.getElementById('grid');
+  ICONS.forEach(function (it) {
+    var src = it[0] + '-192.png';
+    var html = '<div class="card"><h2>' + it[1] + '</h2>';
+    [['big', '192px'], ['small', '48px']].forEach(function (sz) {
+      html += '<div class="row">';
+      [['rounded', '圓角'], ['circle', '圓形']].forEach(function (sh) {
+        html += '<div class="cell"><img class="' + sz[0] + ' ' + sh[0] + '" src="' + src + '" alt="">' + sz[1] + ' ' + sh[1] + '</div>';
+      });
+      html += '</div>';
+    });
+    grid.insertAdjacentHTML('beforeend', html + '</div>');
+  });
+</script>
+</body>
+</html>

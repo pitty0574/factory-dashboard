@@ -10,7 +10,9 @@
   "theme_color": "#0f5c8c",
   "background_color": "#eef1f3",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {"src": "../icons/paint-mixing-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "../icons/paint-mixing-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+    {"src": "../icons/paint-mixing-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "../icons/paint-mixing-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ]
 }
